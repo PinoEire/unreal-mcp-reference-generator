@@ -1,0 +1,3 @@
+# Local distribution archive, not tracked
+*.zip
+__pycache__/
