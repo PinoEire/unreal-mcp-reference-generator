@@ -6,9 +6,9 @@
     server, sized so AI coding clients never truncate it.
 
 .DESCRIPTION
-    The shared generator for every UE 5.9 project. The 5.8 generator
-    (PowerShell and Python) is kept in the "Legacy 5.8" subfolder for
-    projects still on 5.8. This version exists because the 5.9 server
+    The generator for UE 5.9 projects. The 5.8 generator (PowerShell and
+    Python) is kept in the "UE5.8 and UEFN" subfolder for projects still on
+    5.8 and for UEFN projects. This version exists because the 5.9 server
     replaced describe_toolset with two meta-tools, describe_toolsets and
     describe_tools, and dropped ProgrammaticToolset. describe_toolsets takes
     an array of names and returns schemas only with include_schemas=true.
@@ -27,8 +27,8 @@
     rules file gets only a short pointer to RULES.md, so sessions that never
     touch Unreal do not pay for the full rules.
 
-    Originally a port of generate_mcp_reference.py (now in "Legacy 5.8"). It
-    keeps that script's encoding (UTF-8 without a BOM), LF line endings and
+    Originally a port of generate_mcp_reference.py (now in "UE5.8 and UEFN").
+    It keeps that script's encoding (UTF-8 without a BOM), LF line endings and
     ordering, but the content differs.
 
     Requires Windows PowerShell 5.1 or PowerShell 7+. No modules to install.

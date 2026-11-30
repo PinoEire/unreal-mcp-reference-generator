@@ -2,7 +2,7 @@
 
 `Generate-MCPReference.ps1` turns the live Unreal MCP tool registry into a small offline reference that AI coding agents read instead of querying the server for every tool: one Markdown file per toolset, one for the server's top-level tools, an index, an enum list and the agent rules. It also writes a short pointer to those rules into the project's client rules files (`CLAUDE.md` and similar; called "rules files" below).
 
-This generator targets the UE 5.9 MCP server (tested on the 5.9 Preview). The 5.8 generator, with its PowerShell and Python scripts and its own README, is kept in the `Legacy 5.8` subfolder for projects still on 5.8. The `Measuring Tool` subfolder holds the script behind the figures in [Is it worth it on 5.9?](#is-it-worth-it-on-59).
+This generator targets the UE 5.9 MCP server (tested on the 5.9 Preview). The 5.8 generator, with its PowerShell and Python scripts and its own README, is kept in the `UE5.8 and UEFN` subfolder for projects still on 5.8 and for UEFN projects. The `Measuring Tool` subfolder holds the script behind the figures in [Is it worth it on 5.9?](#is-it-worth-it-on-59).
 
 ## What changed in the 5.9 server
 

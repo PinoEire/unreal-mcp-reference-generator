@@ -1,6 +1,6 @@
 # Unreal MCP Reference Generator
 
-> **Legacy: UE 5.8 only.** This is the generator for projects still on UE 5.8. For UE 5.9 projects use `Generate-MCPReference.ps1` in the parent folder (see its `README.md`). Run the commands below from this `Legacy 5.8` folder or by full path; from the parent folder, `.\Generate-MCPReference.ps1` runs the 5.9 script.
+> **UE 5.8 and UEFN only.** This is the generator for projects still on UE 5.8 and for UEFN projects. For UE 5.9 projects use `Generate-MCPReference.ps1` in the parent folder (see its `README.md`). Run the commands below from this `UE5.8 and UEFN` folder or by full path; from the parent folder, `.\Generate-MCPReference.ps1` runs the 5.9 script.
 
 Makes the Unreal MCP server's tools discoverable by AI coding assistants that
 would otherwise only see part of them.
@@ -57,10 +57,15 @@ the budget: it is never cut, so its file stays over and the script warns you.
 
 ## Requirements
 
-- Unreal Engine with the **ModelContextProtocol** plugin enabled
+- Unreal Engine with the **ModelContextProtocol** plugin enabled, or UEFN
 - The editor **running**, with the server started
 - Either **Python 3.8+** (any OS) or **Windows PowerShell 5.1+** (pick one;
   no packages to install)
+
+On UEFN, start the server from the editor's MCP settings if it is not
+running. The generated rules are the UE 5.8 template, so check the folder
+and toolset names they suggest against your UEFN version, and correct them
+in the project's own rules, outside the generated block.
 
 If nothing is listening on the port, run this in the Unreal console:
 
