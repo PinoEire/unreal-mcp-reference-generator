@@ -4,6 +4,10 @@
 
 This generator targets the UE 5.9 MCP server (tested on the 5.9 Preview). The 5.8 generator, with its PowerShell and Python scripts and its own README, is kept in the `UE5.8 and UEFN` subfolder for projects still on 5.8 and for UEFN projects. The `Measuring Tool` subfolder holds the script behind the figures in [Is it worth it on 5.9?](#is-it-worth-it-on-59).
 
+## Origin
+
+This tool began as a rough script that the Epic Games Education team shared with Unreal Authorized Instructors in one of its monthly calls, for them to pass on to their students. Pino De Francesco, an Unreal Authorized Instructor, expanded it into the generator in this repository, published it for anyone to use, and keeps it up to date as the Unreal Engine and UEFN MCP servers change. This generator is independent: it is not an Epic Games product and is not endorsed or supported by Epic Games.
+
 ## What changed in the 5.9 server
 
 The 5.8 generator fails on 5.9. Even run from a dump, it would write 5.8 rules into the rules files, so do not use it on a 5.9 project. On 5.9:
