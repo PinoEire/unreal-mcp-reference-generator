@@ -1,0 +1,3 @@
+{"name": "editor_toolset.toolsets.programmatic.ProgrammaticToolset", "version": "1.0", "description": "Chains tool calls.", "tools": [
+ {"name": "editor_toolset.toolsets.programmatic.ProgrammaticToolset.execute_tool_script", "description": "Runs a script.", "inputSchema": {"type": "object", "properties": {"script": {"title": "CodeBlock", "type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}}, "required": ["script"]}}
+]}

@@ -1,0 +1,3 @@
+{"name": "VerseToolset.VerseToolset", "version": "1.0", "description": "Reads, edits and compiles Verse source.", "tools": [
+ {"name": "VerseToolset.VerseToolset.BuildAll", "description": "Compiles all Verse code.", "inputSchema": {"type": "object", "properties": {}}}
+]}

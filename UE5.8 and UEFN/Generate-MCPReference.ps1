@@ -14,7 +14,9 @@
     names.
 
     This script converts the whole registry into small markdown files that
-    always fit, plus a rules file telling your AI client to use them.
+    always fit (one per toolset, an index, and lists of the enum and struct
+    types that parameters use), plus a rules file telling your AI client to use
+    them. A UEFN project gets rules written for UEFN.
 
     It is a port of generate_mcp_reference.py and produces byte-identical
     output: UTF-8 without a BOM, LF line endings, the same ordering.
@@ -56,6 +58,15 @@
 .PARAMETER NoRules
     Skip writing client rules files.
 
+.PARAMETER Mode
+    Which rules to write: Auto, UEFN or Unreal. Default Auto: UEFN when the
+    project root holds a .uefnproject file. UEFN rules give the project's
+    content root, read from the one .uplugin file in the project root.
+
+.PARAMETER PythonApproved
+    UEFN only: tell agents they may use the unsandboxed execute_python
+    without asking first. Use it only where the project or team has agreed.
+
 .PARAMETER TimeoutSec
     Per-request timeout in seconds. Default 180.
 
@@ -82,6 +93,8 @@ param(
     [switch]$KeepDump,
     [string]$FromDump,
     [switch]$NoRules,
+    [ValidateSet('Auto', 'Unreal', 'UEFN')][string]$Mode = 'Auto',
+    [switch]$PythonApproved,
     [int]$TimeoutSec = 180,
     [switch]$Quiet
 )
@@ -121,10 +134,31 @@ $CursorFrontMatter = "---`ndescription: Unreal MCP tool reference usage rules`ng
 
 # Toolset name prefixes collapsed in the index to save space
 $IndexPrefixes = @('editor_toolset.toolsets.', 'animation_toolset.toolsets.')
-$GroupOrder = @(
-    'Editor, assets and levels', 'Animation and Sequencer', 'Niagara FX',
-    'Gameplay Ability System', 'PCG', 'AI and logic', 'Other'
+# Index groups in display order, each with the lower-case toolset name
+# prefixes it collects. Covers UE 5.8 and UEFN names; anything else is Other.
+# Kept identical to INDEX_GROUPS in generate_mcp_reference.py. The leading
+# comma keeps each (name, prefixes) pair as one element of the outer array.
+$IndexGroups = @(
+    ,@('Editor, assets and levels', @(
+        'editor_toolset', 'editortoolset', 'consoletoolset', 'geometry_toolset',
+        'materialcosttools', 'physicstoolsets', 'scenecapturetoolset',
+        'gameplaytagstoolset', 'emporiumtoolset', 'semanticsearchtoolset',
+        'valkyrieeditor'))
+    ,@('Verse and Scene Graph', @(
+        'versetoolset', 'versefieldstoolset', 'valkyrietoolset'))
+    ,@('Fortnite devices, sessions and quests', @(
+        'valkyriefortnitetoolset', 'fortgameplaytoolset', 'questeditorassistant'))
+    ,@('UI and widgets', @(
+        'umgtoolset', 'mvvmtoolset', 'widgetanimationtoolset',
+        'widgetstaticanalysistoolset', 'commonuitoolset'))
+    ,@('Animation and Sequencer', @('animation_toolset'))
+    ,@('Niagara FX', @('niagara'))
+    ,@('Gameplay Ability System', @('gastoolsets'))
+    ,@('PCG', @('pcgtoolset'))
+    ,@('AI and logic', @('aimodule', 'state_tree', 'conversation', 'worldconditions'))
+    ,@('Profiling', @('insightstoolset', 'spatialprofilertoolset', 'perftoolset'))
 )
+$GroupOrder = @($IndexGroups | ForEach-Object { $_[0] }) + @('Other')
 
 $Utf8NoBom = New-Object System.Text.UTF8Encoding $false
 $Invariant = [Globalization.CultureInfo]::InvariantCulture
@@ -238,17 +272,22 @@ function Invoke-MetaTool {
 function Get-OneLine {
     param([string]$Text, [int]$Limit = 95)
     if (-not $Text) { return '' }
-    $s = ($Text.Trim() -split "`n")[0].Trim()
-    $s = $s -replace '\s+', ' '
+    # Server descriptions are hard-wrapped, so join the first paragraph's lines
+    # before cutting; anything dropped (the end of a long first paragraph, or
+    # any later paragraph) is marked '...' so agents know to fetch the full schema.
+    $paras = @(($Text.Trim() -replace "`r`n", "`n") -split "`n\s*`n")
+    $s = ($paras[0] -replace '\s+', ' ').Trim()
+    $more = $paras.Count -gt 1
     # -creplace: case-sensitive, like Python's re.sub
     $s = $s -creplace '^(Provides t|T)ools for |^Provides ', ''
     if ($s.Length -gt 0) { $s = $s.Substring(0, 1).ToUpperInvariant() + $s.Substring(1) }
     if ($s.Length -gt $Limit) {
-        $cut = $s.Substring(0, $Limit)
-        if ($cut.Contains(' ')) { $cut = $cut.Substring(0, $cut.LastIndexOf(' ')) }
-        # Return here: the final TrimEnd below would also strip the '...'
-        return $cut.TrimEnd(' ', '.', ',') + '...'
+        $s = $s.Substring(0, $Limit)
+        if ($s.Contains(' ')) { $s = $s.Substring(0, $s.LastIndexOf(' ')) }
+        $more = $true
     }
+    # Add the '...' after TrimEnd, which would otherwise strip it
+    if ($more) { return $s.TrimEnd(' ', '.', ',') + '...' }
     return $s.TrimEnd(' ', '.', ',')
 }
 
@@ -320,9 +359,23 @@ function Test-IsRef {
     return ($Schema.properties.PSObject.Properties.Name -contains 'refPath')
 }
 
-# Compact human type notation, registering any enum encountered.
+# A struct table: case-sensitive keys, like a Python dict.
+function New-StructTable {
+    return (New-Object System.Collections.Hashtable ([StringComparer]::Ordinal))
+}
+
+# Record a struct's schema under its short title, first one seen wins. Like
+# the Python, only a schema whose properties are an object counts.
+function Register-Struct {
+    param($Schema, [string]$Title, $Structs)
+    if ($null -eq $Structs) { return }
+    if (-not ($Schema.properties -is [System.Management.Automation.PSCustomObject])) { return }
+    if (-not $Structs.ContainsKey($Title)) { $Structs[$Title] = $Schema }
+}
+
+# Compact human type notation, registering any enum or struct encountered.
 function Get-TypeName {
-    param($Schema, [hashtable]$Enums)
+    param($Schema, [hashtable]$Enums, $Structs = $null)
     if (-not $Schema) { return 'any' }
     if ($Schema.PSObject.Properties.Name -contains 'enum') {
         $key = if ($Schema.title) { $Schema.title } else { 'enum' }
@@ -334,14 +387,15 @@ function Get-TypeName {
         $title = ''
         if ($Schema.title) { $title = ($Schema.title -split '\.')[-1] }
         if (Test-IsRef $Schema) { if (-not $title) { $title = 'Object' }; return "ref<$title>" }
-        if ($title) { return $title }
+        if ($title) { Register-Struct $Schema $title $Structs; return $title }
         return 'object'
     }
     if ($t -eq 'array') {
         $item = $Schema.items
-        if ($item -and $item.type -eq 'object' -and (Test-IsRef $item)) {
-            $it = if ($item.title) { ($item.title -split '\.')[-1] } else { 'Object' }
-            return "[ref<$it>]"
+        if ($item -and $item.type -eq 'object') {
+            $it = if ($item.title) { ($item.title -split '\.')[-1] } else { '' }
+            if (Test-IsRef $item) { if (-not $it) { $it = 'Object' }; return "[ref<$it>]" }
+            if ($it) { Register-Struct $item $it $Structs; return "[$it]" }
         }
         $it2 = if ($item -and $item.type) { $item.type } else { 'any' }
         return "[$it2]"
@@ -354,41 +408,79 @@ function Get-TypeName {
     }
 }
 
+# One parameter or struct field as name?: type = default.
+function Get-ParamText {
+    param([string]$Name, $Prop, [string[]]$Required, [hashtable]$Enums, $Structs)
+    $s = if ($Required -ccontains $Name) { $Name } else { $Name + '?' }
+    $s += ': ' + (Get-TypeName $Prop $Enums $Structs)
+    if ($Prop -and $Prop.PSObject.Properties.Name -contains 'default') {
+        $s += ' = ' + (ConvertTo-PyJson $Prop.default)
+    }
+    return $s
+}
+
 function Get-Signature {
-    param($Tool, [hashtable]$Enums)
+    param($Tool, [hashtable]$Enums, $Structs = $null)
     $schema = $Tool.inputSchema
     $parts = @()
     if ($schema -and $schema.properties) {
         $required = @()
         if ($schema.required) { $required = @($schema.required) }
         foreach ($p in $schema.properties.PSObject.Properties) {
-            $s = if ($required -ccontains $p.Name) { $p.Name } else { $p.Name + '?' }
-            $s += ': ' + (Get-TypeName $p.Value $Enums)
-            if ($p.Value.PSObject.Properties.Name -contains 'default') {
-                $s += ' = ' + (ConvertTo-PyJson $p.Value.default)
-            }
-            $parts += $s
+            $parts += Get-ParamText $p.Name $p.Value $required $Enums $Structs
         }
     }
     $short = ($Tool.name -split '\.')[-1]
     return "$short($($parts -join ', '))"
 }
 
+# A struct's section of STRUCTS.md, ending in a newline.
+function Get-StructBlock {
+    param([string]$Name, $Schema, [hashtable]$Enums, $Structs)
+    $required = @()
+    if ($Schema.required) { $required = @($Schema.required) }
+    $lines = @()
+    if ($Schema.properties) {
+        foreach ($p in $Schema.properties.PSObject.Properties) {
+            $line = '- `' + (Get-ParamText $p.Name $p.Value $required $Enums $Structs) + '`'
+            $desc = if ($p.Value) { Get-OneLine $p.Value.description } else { '' }
+            if ($desc) { $lines += "$line`n  $desc" } else { $lines += $line }
+        }
+    }
+    $body = if ($lines.Count -gt 0) { $lines -join "`n" } else { 'No fields are listed.' }
+    return "## $Name`n`n$body`n"
+}
+
+# Every struct's section, sorted by name ignoring case. Rendering a struct can
+# register the structs and enums its fields use, so keep going until no new
+# struct turns up.
+function Get-StructBlocks {
+    param($Structs, [hashtable]$Enums)
+    $blocks = New-StructTable
+    while ($blocks.Count -lt $Structs.Count) {
+        $todo = Sort-Ordinal @($Structs.Keys | Where-Object { -not $blocks.ContainsKey($_) })
+        foreach ($n in $todo) { $blocks[$n] = Get-StructBlock $n $Structs[$n] $Enums $Structs }
+    }
+    # Names that differ only in case fall back to case-sensitive order, like
+    # the Python's (lower, name) key. [char]1 sorts before any name character.
+    $names = Sort-Ordinal @($blocks.Keys) { $_.ToLowerInvariant() + [char]1 + $_ }
+    $out = @()
+    foreach ($k in $names) { $out += $blocks[$k] }
+    return ,$out
+}
+
 function Get-IndexGroup {
     param([string]$Name)
     $n = $Name.ToLowerInvariant()
-    if ($n.StartsWith('editor_toolset'))    { return 'Editor, assets and levels' }
-    if ($n.StartsWith('animation_toolset')) { return 'Animation and Sequencer' }
-    if ($n.StartsWith('niagara'))           { return 'Niagara FX' }
-    if ($n.StartsWith('gastoolsets'))       { return 'Gameplay Ability System' }
-    if ($n.StartsWith('pcgtoolset'))        { return 'PCG' }
-    foreach ($p in @('aimodule', 'state_tree', 'conversation', 'worldconditions')) {
-        if ($n.StartsWith($p)) { return 'AI and logic' }
+    foreach ($g in $IndexGroups) {
+        foreach ($p in $g[1]) {
+            if ($n.StartsWith($p, [StringComparison]::Ordinal)) { return $g[0] }
+        }
     }
     return 'Other'
 }
 
-# Split rendered tool lines into groups no larger than $Max chars.
+# Split rendered lines or blocks into groups no larger than $Max chars.
 function Split-IntoChunks {
     param([string[]]$Lines, [int]$Max)
     $chunks = @(); $cur = @(); $size = 0
@@ -422,8 +514,9 @@ function Get-RelativePath {
 # Rules text
 # ==========================================================================
 
-# Kept word-for-word identical to RULES_TEMPLATE in generate_mcp_reference.py.
-# A single-quoted here-string needs no escaping; {refdir} is substituted below.
+# Each template is kept word-for-word identical to its counterpart in
+# generate_mcp_reference.py. Single-quoted here-strings need no escaping;
+# {refdir}, {content} and {python} are substituted in Get-RulesText.
 $RulesTemplate = @'
 # Unreal MCP usage rules
 
@@ -435,8 +528,9 @@ This project contains a generated tool reference at `{refdir}/`.
 2. Read `{refdir}/toolsets/<full toolset name>.md` for its exact tool names
    and signatures. If a toolset is split, the files end `.part1.md`,
    `.part2.md` and so on - read all parts you need.
-3. If a parameter's type is a capitalised name such as `EMaterialProperty`,
-   it is an enum. Read `{refdir}/ENUMS.md` for its valid values.
+3. A capitalised parameter type outside `ref<...>` is an enum if
+   `{refdir}/ENUMS.md` lists it. Otherwise it is a struct: a JSON object whose
+   fields are listed in `{refdir}/STRUCTS.md`.
 4. Call the tool through `call_tool`, passing the FULL toolset name.
 
 **Use the files above rather than `describe_toolset`.** Its responses run to
@@ -445,11 +539,15 @@ oversized response may be rejected or silently truncated, so you could miss
 tools.
 
 Call `describe_toolset` only when you need an exact schema the reference files
-leave out, such as an output schema or a nested input, and only if the toolset's
-file gives its `describe_toolset` size as 20k characters or less. If the response
-is rejected, go back to the files.
+leave out, such as an output schema, and only if the toolset's file gives its
+`describe_toolset` size as 20k characters or less. If the response is
+rejected, go back to the files.
 
 `list_toolsets` is also unnecessary - `INDEX.md` lists every toolset.
+
+If `INDEX.md` lists `ToolsetRegistry.AgentSkillToolset`, call its `ListSkills`
+when you start work in the editor. For any skill that fits the task, read it
+with `GetSkills` and follow it.
 
 ## Reading signatures
 
@@ -461,8 +559,9 @@ add_expression(material_or_function: ref<Object>, expression_class: ref<Class>, 
 
 - `?` marks an optional parameter; `= 0` shows its default.
 - `ref<X>` means pass `{"refPath": "/Game/Path/Asset.Asset"}`.
-- `[string]` means an array of strings.
-- A capitalised type name is an enum - see `{refdir}/ENUMS.md`.
+- `[X]` means an array of X; for example `[string]` is an array of strings.
+- A capitalised type outside `ref<...>` is an enum or a struct: see step 3
+  above.
 - If you get a parameter wrong, the error response contains the complete input
   schema for that tool. Read it and retry. That is the cheapest way to resolve
   a schema question.
@@ -506,6 +605,161 @@ These have caught people out. They may not all apply to your engine version.
 - After editing a material graph, call `recompile` and then
   `AssetTools.save_assets`.
 '@
+
+$UefnRulesTemplate = @'
+# Unreal MCP usage rules
+
+This is a UEFN project, so these rules are written for UEFN's MCP server.
+
+## Finding tools - do this first
+
+This project contains a generated tool reference at `{refdir}/`.
+
+1. Read `{refdir}/INDEX.md` to find the toolset you need.
+2. Read `{refdir}/toolsets/<full toolset name>.md` for its exact tool names
+   and signatures. If a toolset is split, the files end `.part1.md`,
+   `.part2.md` and so on - read all parts you need.
+3. A capitalised parameter type outside `ref<...>` is an enum if
+   `{refdir}/ENUMS.md` lists it. Otherwise it is a struct: a JSON object whose
+   fields are listed in `{refdir}/STRUCTS.md`.
+4. Call the tool through `call_tool`, passing the FULL toolset name.
+
+**Use the files above rather than `describe_toolset`.** Its responses run to
+tens or hundreds of thousands of characters. Depending on your client, an
+oversized response may be rejected or silently truncated, so you could miss
+tools.
+
+Call `describe_toolset` only when you need an exact schema the reference files
+leave out, such as an output schema, and only if the toolset's file gives its
+`describe_toolset` size as 20k characters or less. If the response is
+rejected, go back to the files.
+
+`list_toolsets` is also unnecessary - `INDEX.md` lists every toolset.
+
+If `INDEX.md` lists `ToolsetRegistry.AgentSkillToolset`, call its `ListSkills`
+when you start work in the editor. For any skill that fits the task, read it
+with `GetSkills` and follow it.
+
+## Reading signatures
+
+Signatures look like this:
+
+```
+AddExpression(materialOrFunction: ref<Object>, expressionClass: ref<Object>, x?: int = 0, y?: int = 0)
+```
+
+- `?` marks an optional parameter; `= 0` shows its default.
+- `ref<X>` means pass `{"refPath": "{content}Path/Asset.Asset"}`.
+- `[X]` means an array of X; for example `[string]` is an array of strings.
+- A capitalised type outside `ref<...>` is an enum or a struct: see step 3
+  above.
+- If you get a parameter wrong, the error response contains the complete input
+  schema for that tool. Read it and retry. That is the cheapest way to resolve
+  a schema question.
+
+## Asset paths
+
+- The project's own assets are under `{content}`, not `/Game`. Create and
+  import assets there, in a sensible subfolder rather than at the root, and
+  build `refPath` values from it.
+- Never create or import assets under `/Game`: an import there reports
+  success, but the asset lands in Fortnite's own content and is never saved
+  to the project.
+- Some Fortnite assets are under `/Game`, but only content Fortnite exposes
+  to creators may be used. After pointing an asset or device at `/Game`
+  content, run `EditorToolset.AssetToolset` `ValidateAssets`: unexposed content
+  fails validation, which blocks publishing.
+
+## If you get stuck
+
+- If you cannot find a tool for the task, STOP and tell the user what you were
+  looking for. Do not guess tool names.
+- Never probe for tool names by calling ones you have not confirmed exist.
+- Never search the web, scan the filesystem, enumerate processes, or read
+  Unreal log files to work out the API.
+- Never call the MCP server through PowerShell, curl, or any HTTP client. Use
+  the MCP tools directly.
+- Never create helper scripts or request/response files in the project root.
+
+## Working efficiently
+
+- Batch independent operations into parallel tool calls.
+- `editor_toolset.toolsets.programmatic.ProgrammaticToolset` `execute_tool_script`
+  chains many tool calls in one sandboxed request. Use it for multi-step work,
+  and to return only the fields you need from a result too large for one
+  reply. The meta-tools (`describe_toolset`, `list_toolsets`) are NOT callable
+  from inside its sandbox.
+{python}
+- Verify once at the end of a task, not after every change.
+
+## Known quirks
+
+These were seen on UEFN. They may not all apply to your UEFN version.
+
+- **`EditorToolset.ObjectToolset` `SetProperties`** takes `values` as a JSON
+  *string*, not an object.
+- **`EditorToolset.AssetToolset` `SaveAsset`** takes one asset path: call it
+  once per asset.
+- **`EditorToolset.AssetToolset` `FindAssets`:** `filter.assetType` takes a
+  class object path such as `/Script/Engine.AnimSequence`, not a bare class
+  name.
+- **`ValkyrieFortniteToolset.DeviceToolset` `SetClassicDeviceOption`** takes
+  the option's value (such as `On`), which can differ from the label shown in
+  the editor. Look the value up with `GetClassicDeviceOptionValues` first.
+- **`VerseToolset.VerseToolset` `BuildAll`** returns its diagnostics directly,
+  with file, line and severity. If no entry has Error severity, the build
+  succeeded; an empty result can also mean nothing needed compiling.
+'@
+
+# The {python} line of the UEFN rules, without and with -PythonApproved
+$PythonAskText = @'
+- `editor_toolset.toolsets.python_scripting.PythonScriptingTools` `execute_python`
+  runs unsandboxed Python with full editor access, and nothing checks what it
+  changes against publishing rules. Ask the user before using it, and run
+  `ValidateAssets` on what it changed.
+'@
+
+$PythonApprovedText = @'
+- `editor_toolset.toolsets.python_scripting.PythonScriptingTools` `execute_python`
+  runs unsandboxed Python with full editor access, and nothing checks what it
+  changes against publishing rules. It is approved for this project: use it
+  when a task needs something the tools cannot do, then run `ValidateAssets`
+  on what it changed.
+'@
+
+# Shown in the UEFN rules when the project's plugin file cannot be found
+$ContentPlaceholder = '/<project plugin name>/'
+
+# 'uefn' if the project root holds a .uefnproject file, else 'unreal'.
+function Get-ProjectMode {
+    param([string]$ProjectDir)
+    if (@(Get-ChildItem -LiteralPath $ProjectDir -Filter '*.uefnproject' -File).Count -gt 0) { return 'uefn' }
+    return 'unreal'
+}
+
+# A UEFN project's content root, '/<plugin name>/', or $null. The project's
+# content is a plugin, usually named after a GUID, mounted at its name, so
+# the root comes from the one .uplugin file in the project root.
+function Get-UefnContentRoot {
+    param([string]$ProjectDir)
+    $plugins = @(Get-ChildItem -LiteralPath $ProjectDir -Filter '*.uplugin' -File)
+    if ($plugins.Count -ne 1) { return $null }
+    return '/' + $plugins[0].Name.Substring(0, $plugins[0].Name.Length - '.uplugin'.Length) + '/'
+}
+
+# The rules for this project type, with every placeholder filled in.
+function Get-RulesText {
+    param([string]$Mode, [string]$RefDir, [string]$ContentRoot, [bool]$Approved)
+    if ($Mode -eq 'uefn') {
+        $py = if ($Approved) { $PythonApprovedText } else { $PythonAskText }
+        $text = $UefnRulesTemplate.Replace("`r`n", "`n").Replace('{python}', $py.Replace("`r`n", "`n"))
+        $root = if ($ContentRoot) { $ContentRoot } else { $ContentPlaceholder }
+        $text = $text.Replace('{content}', $root)
+    } else {
+        $text = $RulesTemplate.Replace("`r`n", "`n")
+    }
+    return $text.Replace('{refdir}', ($RefDir -replace '\\', '/'))
+}
 
 # ==========================================================================
 # Rules files
@@ -583,9 +837,8 @@ function Get-BackupPath {
 
 # Returns a list of @($relPath, $mode) pairs.
 function Write-Rules {
-    param([string]$ProjectDir, [string]$RefDirRel, [string[]]$Keys)
-    $text = $RulesTemplate.Replace("`r`n", "`n").Replace('{refdir}', ($RefDirRel -replace '\\', '/'))
-    $block = "$MarkBegin`n$($text.TrimEnd("`n"))`n$MarkEnd"
+    param([string]$ProjectDir, [string]$Text, [string[]]$Keys)
+    $block = "$MarkBegin`n$($Text.TrimEnd("`n"))`n$MarkEnd"
     $made = @()
     foreach ($k in $Keys) {
         if (-not $ClientFiles.ContainsKey($k)) {
@@ -686,7 +939,8 @@ function Clear-Generated {
     param([string]$OutDir)
     $removed = @()
     $previous = @(Get-ChildItem -LiteralPath (Join-Path $OutDir 'toolsets') -Filter '*.md' -File) +
-                @(Get-ChildItem -LiteralPath $OutDir -Filter 'INDEX.part*.md' -File)
+                @(Get-ChildItem -LiteralPath $OutDir -Filter 'INDEX.part*.md' -File) +
+                @(Get-ChildItem -LiteralPath $OutDir -Filter 'STRUCTS.part*.md' -File)
     foreach ($f in $previous) {
         Remove-Item -LiteralPath $f.FullName -Force
         $removed += Get-RelativePath $OutDir $f.FullName
@@ -772,11 +1026,67 @@ function Write-Index {
     return ,(@($mainPath) + $paths)
 }
 
+# Write STRUCTS.md, splitting it into parts if it is over budget.
+function Write-Structs {
+    param($Structs, [hashtable]$Enums, [string]$OutDir, [int]$Budget)
+    $head = @(
+        '# Struct types', '',
+        'A parameter whose type is one of these names takes a JSON object with these fields. `?` marks an optional field, and `= x` shows its default.', ''
+    )
+    # No @() here: the function returns its array whole, and @() would nest it
+    $blocks = Get-StructBlocks $Structs $Enums
+    if ($blocks.Count -eq 0) { $blocks = @("None of the tools takes a struct parameter.`n") }
+    $text = ($head -join "`n") + "`n" + ($blocks -join "`n")
+    $mainPath = Join-Path $OutDir 'STRUCTS.md'
+    # Too large: split between sections, never inside one, with the same
+    # margin as the index for the listing that names the parts.
+    $groups = Split-IntoChunks -Lines $blocks -Max ([Math]::Max($Budget - 400, 800))
+    if ($text.Length -le $Budget -or $groups.Count -eq 1) {
+        # One group means a single struct over budget: it is never cut
+        Write-TextFile $mainPath $text
+        return ,@($mainPath)
+    }
+
+    $paths = @(); $listing = @()
+    for ($i = 0; $i -lt $groups.Count; $i++) {
+        $pn = "STRUCTS.part$($i + 1).md"
+        $p  = Join-Path $OutDir $pn
+        Write-TextFile $p ("# Struct types (part $($i + 1) of $($groups.Count))`n`n" + ($groups[$i] -join "`n"))
+        $paths += $p
+        $first = ($groups[$i][0] -split "`n", 2)[0].Substring(3)
+        $last  = ($groups[$i][-1] -split "`n", 2)[0].Substring(3)
+        $span  = if ($first -ceq $last) { $first } else { "$first to $last" }
+        $listing += "- ``$pn``: $span"
+    }
+    Write-TextFile $mainPath (((@('# Struct types', '',
+                                 "A parameter whose type is one of these names takes a JSON object. Their fields are split across $($groups.Count) files, in alphabetical order. Read the one that holds the struct you need:", '') +
+                               $listing) -join "`n") + "`n")
+    return ,(@($mainPath) + $paths)
+}
+
 # ==========================================================================
 # Main
 # ==========================================================================
 
 if ($Project) { $Project = (Resolve-Path -LiteralPath $Project).Path }
+
+$ProjectMode = $Mode.ToLowerInvariant()
+if ($ProjectMode -eq 'auto') {
+    $ProjectMode = if ($Project) { Get-ProjectMode $Project } else { 'unreal' }
+}
+$ContentRoot = if ($ProjectMode -eq 'uefn' -and $Project) { Get-UefnContentRoot $Project } else { $null }
+if ($ProjectMode -eq 'uefn' -and -not $Project) {
+    Write-Info 'Project type: UEFN (no -Project, so no rules)'
+} elseif ($ProjectMode -eq 'uefn') {
+    $rootText = if ($ContentRoot) { $ContentRoot } else { 'not found: no single .uplugin file in the project root' }
+    Write-Info "Project type: UEFN (content root $rootText)"
+} else {
+    Write-Info 'Project type: Unreal Engine'
+}
+if ($PythonApproved -and $ProjectMode -ne 'uefn') {
+    Write-Info '  note: -PythonApproved applies to UEFN projects only; ignored'
+}
+
 $OutDir = if ($Out) { $Out } else { Join-Path $Project 'mcp_reference' }
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 $OutDir = (Resolve-Path -LiteralPath $OutDir).Path
@@ -803,6 +1113,7 @@ New-Item -ItemType Directory -Path $ToolsDir -Force | Out-Null
 $removed = Clear-Generated $OutDir
 
 $Enums = @{}
+$Structs = New-StructTable
 $indexRows = @()
 $written = @()
 
@@ -813,7 +1124,7 @@ foreach ($ts in $toolsets) {
     $lines = @()
     foreach ($t in $tools) {
         $desc = Get-OneLine $t.description
-        $sig  = Get-Signature $t $Enums
+        $sig  = Get-Signature $t $Enums $Structs
         if ($desc) { $lines += "- ``$sig```n  $desc" } else { $lines += "- ``$sig``" }
     }
 
@@ -822,7 +1133,7 @@ foreach ($ts in $toolsets) {
     $header = "# $full`n`n$tsDesc`n`n" +
               "Call via ``call_tool`` with ``toolset_name=`"$full`"``.`n" +
               "Params marked ``?`` are optional. ``ref<X>`` means ``{`"refPath`": `"...`"}``.`n" +
-              "Capitalised types such as ``EMaterialProperty`` are enums - see ``../ENUMS.md``.`n" +
+              "A capitalised type outside ``ref<...>`` is an enum if ``../ENUMS.md`` lists it, otherwise a struct in ``../STRUCTS.md``.`n" +
               "``describe_toolset`` returns about ${sizeK}k characters for this toolset.`n`n"
 
     $bodyBudget = [Math]::Max($Budget - $header.Length - 200, 800)
@@ -854,6 +1165,9 @@ foreach ($ts in $toolsets) {
 # ---- INDEX.md (budget aware) ----
 $totalTools = [int](($indexRows | ForEach-Object { $_.Count } | Measure-Object -Sum).Sum)
 $written += Write-Index $indexRows $OutDir $Budget $totalTools
+
+# ---- STRUCTS.md (before ENUMS.md: struct fields can use enums) ----
+$written += Write-Structs $Structs $Enums $OutDir $Budget
 
 # ---- ENUMS.md ----
 $el = @('# Enum values', '', 'A parameter whose type is one of these names accepts only the listed values.', '')
@@ -893,7 +1207,8 @@ if (-not $NoRules) {
         if ([IO.Path]::IsPathRooted($refRel) -or $refRel.StartsWith('..')) {
             Write-Info "  note: the reference is outside the project; rules will point to $($refRel -replace '\\', '/')"
         }
-        $made = Write-Rules $Project $refRel $keys
+        $rulesText = Get-RulesText $ProjectMode $refRel $ContentRoot ([bool]$PythonApproved)
+        $made = Write-Rules $Project $rulesText $keys
     }
 }
 
@@ -905,6 +1220,7 @@ Write-Host "`n=== Done ==="
 Write-Host "  toolsets      : $($toolsets.Count)"
 Write-Host "  tools         : $totalTools"
 Write-Host "  enum types    : $($Enums.Count)"
+Write-Host "  struct types  : $($Structs.Count)"
 Write-Host "  files written : $($written.Count)"
 Write-Host "  largest file  : $(($sizes | Measure-Object -Maximum).Maximum) chars (budget $Budget)"
 if ($skipped.Count -gt 0) { Write-Host "  skipped       : $($skipped.Count) entries with no tools" }
@@ -915,8 +1231,8 @@ if ($stale.Count -gt 0) {
 if ($over.Count -gt 0) {
     Write-Host "`n  WARNING: $($over.Count) file(s) exceed the budget:"
     foreach ($p in $over) { Write-Host ("    {0,7}  {1}" -f (Get-Item -LiteralPath $p).Length, (Split-Path $p -Leaf)) }
-    Write-Host "  Re-run with a smaller -Budget. A toolset's full description is never cut, so its"
-    Write-Host "  file stays over if the description alone exceeds the budget."
+    Write-Host "  Each holds an item that is never cut: a toolset's full description, a single"
+    Write-Host "  tool line or a single struct. A smaller -Budget will not shrink these files."
 }
 Write-Host "`n  Reference: $OutDir"
 if ($made.Count -gt 0) {

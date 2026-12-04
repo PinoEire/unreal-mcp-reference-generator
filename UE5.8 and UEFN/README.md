@@ -43,15 +43,21 @@ session. It worked, but it is not a plan.
 3. Writes one small Markdown file per toolset: its full description (which can
    hold usage rules), then tool names, parameters, types, which are optional,
    defaults, and a one-line description of each tool.
-4. Writes `INDEX.md` so the assistant can find the right toolset.
-5. Writes `ENUMS.md` with valid values for every enum parameter.
+4. Writes `INDEX.md`, grouped by area (editor, Verse and Scene Graph,
+   Fortnite devices, UI, Sequencer and so on), so the assistant can find the
+   right toolset.
+5. Writes `ENUMS.md` with valid values for every enum parameter, and
+   `STRUCTS.md` with the fields of every struct parameter (a JSON object such
+   as a search filter).
 6. Writes a rules file for your AI client telling it to read those files first,
    and to call `describe_toolset` only for an exact schema, when the toolset's
-   file gives its `describe_toolset` size as 20k characters or less.
+   file gives its `describe_toolset` size as 20k characters or less. A UEFN
+   project gets rules written for UEFN (see [UEFN projects](#uefn-projects)).
 
 Every generated file is kept under a size budget you control, so nothing gets
-truncated. The one exception is a toolset whose own description is longer than
-the budget: it is never cut, so its file stays over and the script warns you.
+truncated. The exceptions are items that are never cut: a toolset's own
+description, a single tool line, or a single struct. A file holding one that is
+longer than the budget stays over, and the script warns you.
 
 ---
 
@@ -63,11 +69,10 @@ the budget: it is never cut, so its file stays over and the script warns you.
   no packages to install)
 
 On UEFN, start the server from the editor's MCP settings if it is not
-running. The generated rules are the UE 5.8 template, so check the folder
-and toolset names they suggest against your UEFN version, and correct them
-in the project's own rules, outside the generated block.
+running.
 
-If nothing is listening on the port, run this in the Unreal console:
+On Unreal Engine, if nothing is listening on the port, run this in the
+Unreal console:
 
 ```
 ModelContextProtocol.StartServer
@@ -112,6 +117,8 @@ at the start of a session, so an existing conversation will not pick them up.
 | `--keep-dump` | `-KeepDump` | Also save the raw schemas under `_raw/` |
 | `--from-dump DIR` | `-FromDump DIR` | Rebuild from a saved dump, editor closed |
 | `--no-rules` | `-NoRules` | Skip rules files |
+| `--mode MODE` | `-Mode MODE` | Which rules to write: `uefn`, `unreal`, or `auto` (UEFN when the project root holds a `.uefnproject` file). Default `auto` |
+| `--python-approved` | `-PythonApproved` | UEFN only: tell agents they may use `execute_python` without asking first |
 | `--timeout N` | `-TimeoutSec N` | Per-request timeout in seconds. Default 180 |
 | `--quiet` | `-Quiet` | Less output |
 
@@ -164,19 +171,50 @@ whatever your tool reads. The content is client-agnostic.
 
 ---
 
+## UEFN projects
+
+When the project root holds a `.uefnproject` file, the script writes rules for
+UEFN instead of the UE 5.8 ones (`--mode` / `-Mode` overrides the choice). The
+UEFN rules:
+
+- give the project's real content root. A UEFN project's assets live under
+  its content plugin, `/<plugin name>/` (the name is usually a GUID), not
+  `/Game`, and the script reads that name from the `.uplugin` file in the
+  project root. If there is not exactly one, the rules show the placeholder
+  `/<project plugin name>/`: leave just the project's own `.uplugin` file in
+  the root and run the script again, or note the real root in your own text
+  outside the generated block, which the next run would overwrite.
+- warn that Fortnite content under `/Game` may be used only if it is exposed
+  to creators, and say to run `ValidateAssets` after pointing anything at it.
+- use UEFN's tool names in the examples and known quirks, such as
+  `EditorToolset.ObjectToolset` `SetProperties` and
+  `EditorToolset.AssetToolset` `SaveAsset`.
+- recommend `execute_tool_script` for chaining calls in a sandbox, and say how
+  agents may use the unsandboxed `execute_python`: only after asking the user,
+  or freely with `--python-approved` / `-PythonApproved`. Either way they are
+  told to validate what it changed, as nothing checks it against publishing
+  rules. Turn approval on only for a project, or a team, that has agreed to it.
+
+Both kinds of rules tell the agent to call `ListSkills` first when the server
+has an agent skills toolset, and to read and follow any skill that fits the
+task.
+
+---
+
 ## Choosing a budget
 
 `--budget` is the character ceiling for each generated file. The default of
 5000 is deliberately conservative and works with every client tested.
 
 If your assistant still seems to be missing tools, lower it. The script simply
-splits large toolsets into more parts:
+splits large toolsets, the index and `STRUCTS.md` into more parts. On a UEFN
+43.11 registry (63 toolsets, 858 tools):
 
 | Budget | Files produced |
 |---|---|
-| 5000 | 69 |
-| 3000 | 89 |
-| 1500 | 181 |
+| 5000 | 88 |
+| 3000 | 142 |
+| 1500 | 253 |
 
 The script warns you if any file ends up over budget.
 
@@ -226,17 +264,19 @@ This is a snapshot of your registry. It goes stale when the plugin or engine
 changes. Re-run the script after any engine or plugin upgrade; it takes a
 minute or two.
 
-Each run deletes the previous `toolsets/*.md` and `INDEX.part*.md` files
-before writing, so a toolset that was removed or now splits into fewer parts
-leaves nothing stale behind. The summary lists any files that were removed and
-not recreated. Do not keep your own files in `toolsets/`.
+Each run deletes the previous `toolsets/*.md`, `INDEX.part*.md` and
+`STRUCTS.part*.md` files before writing, so a toolset that was removed or now
+splits into fewer parts leaves nothing stale behind. The summary lists any
+files that were removed and not recreated. Do not keep your own files in
+`toolsets/`.
 
 ---
 
 ## A note on what is left out
 
 The generated files carry everything needed to *choose and call* a tool: names,
-parameters, types, optionality, defaults and enum values.
+parameters, types, optionality, defaults, enum values and the fields of struct
+parameters.
 
 They deliberately omit the full JSON Schema envelope and all output schemas.
 That material is the bulk of what makes `describe_toolset` unusable: 43% of
@@ -249,6 +289,21 @@ schema for that tool. So a single wrong call recovers full detail on demand,
 which is far cheaper than paying tens of thousands of characters on every task.
 For an output schema, the rules allow `describe_toolset` when the toolset's file
 gives its size as 20k characters or less. Each toolset file states that size.
+
+---
+
+## Tests
+
+From this folder:
+
+```bash
+python -m unittest discover -s tests
+```
+
+The tests use a small made-up registry in `tests/fixtures/dump`. They include
+parity checks that run both scripts on it and require byte-identical output,
+under each of Windows PowerShell 5.1 and PowerShell 7 that is installed; they
+are skipped when neither is.
 
 ---
 
