@@ -6,7 +6,7 @@ This generator targets the UE 5.9 MCP server (tested on the 5.9 Preview). The 5.
 
 ## Origin
 
-This tool began as a rough script that the Epic Games Education team shared with Unreal Authorized Instructors in one of its monthly calls, for them to pass on to their students. Pino De Francesco, an Unreal Authorized Instructor, expanded it into the generator in this repository, published it for anyone to use, and keeps it up to date as the Unreal Engine and UEFN MCP servers change. This generator is independent: it is not an Epic Games product and is not endorsed or supported by Epic Games.
+This tool began as a rough script that the Epic Games Education team shared with Unreal Authorized Instructors in one of its monthly calls, for them to pass on to their students. Pino De Francesco, an Unreal Authorized Instructor, expanded it into the generator in this repository and published it for anyone to use. Claude Code is in charge of keeping the generator, and the [comparison of the 5.8, 5.9 and UEFN registries](https://claude.ai/artifact/P2AJTy3mwWhyiDM9ftnWBD) that goes with it, up to date as the Unreal Engine and UEFN MCP servers change. This generator is independent: it is not an Epic Games product and is not endorsed or supported by Epic Games.
 
 ## What changed in the 5.9 server
 
@@ -189,7 +189,7 @@ The figures below count the characters an agent reads for a "create a material a
 
 That is about 44% less reading on the first task and 24% less on later ones. Later tasks read a little more than before the quirks moved into the toolset files, because the material and asset toolset files now carry their quirks; in exchange, `RULES.md` dropped from 8,397 to 4,370 characters. On top of that, the reference's pointer is loaded in every session, Unreal work or not: 602 characters, or 666 with `-PythonApproved`. The first-task saving (25,046 characters) covers that cost about 42 times over, so the reference pays off if at least one session in about 42 does Unreal work (38 with `-PythonApproved`).
 
-All figures were measured on 2026-11-16: the reference files from the generated output, and the server responses (`list_toolsets` 35,029, `describe_toolsets` for the three toolsets 14,239, `describe_tools` 7,756 for six tools or 6,330 for five) from the live editor.
+All figures were measured on 2026-11-16: the reference files from the generated output, and the server responses (`list_toolsets` 35,029, `describe_toolsets` for the three toolsets 14,239, `describe_tools` 7,756 for six tools or 6,330 for five) from the live editor. The [comparison of the 5.8, 5.9 and UEFN registries](https://claude.ai/artifact/P2AJTy3mwWhyiDM9ftnWBD#h-ref) gives a fuller breakdown of these figures.
 
 To re-measure the server side after a Preview update, run this with the editor open and its MCP server running (add `-Url` for a non-default endpoint):
 

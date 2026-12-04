@@ -1,6 +1,6 @@
 # Unreal MCP Reference Generator
 
-> **UE 5.8 and UEFN only.** This is the generator for projects still on UE 5.8 and for UEFN projects. For UE 5.9 projects use `Generate-MCPReference.ps1` in the parent folder (see its `README.md`). Run the commands below from this `UE5.8 and UEFN` folder or by full path; from the parent folder, `.\Generate-MCPReference.ps1` runs the 5.9 script.
+> **UE 5.8 and UEFN only.** This is the generator for projects still on UE 5.8 and for UEFN projects. For UE 5.9 projects use `Generate-MCPReference.ps1` in the parent folder (see its `README.md`). Run the commands below from this `UE5.8 and UEFN` folder or by full path; from the parent folder, `.\Generate-MCPReference.ps1` runs the 5.9 script. For how the UEFN server differs from UE 5.8 and 5.9, and why UEFN needs this generator, see [Where UEFN fits](https://claude.ai/artifact/P2AJTy3mwWhyiDM9ftnWBD#h-uefn).
 
 Makes the Unreal MCP server's tools discoverable by AI coding assistants that
 would otherwise only see part of them.
