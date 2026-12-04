@@ -6,30 +6,18 @@
     server, sized so AI coding clients never truncate it.
 
 .DESCRIPTION
-    The generator for UE 5.9 projects. The 5.8 generator (PowerShell and
-    Python) is kept in the "UE5.8 and UEFN" subfolder for projects still on
-    5.8 and for UEFN projects. This version exists because the 5.9 server
-    replaced describe_toolset with two meta-tools, describe_toolsets and
-    describe_tools, and dropped ProgrammaticToolset. describe_toolsets takes
-    an array of names and returns schemas only with include_schemas=true.
+    The MCP server's describe_toolset returns very large responses - tens or
+    hundreds of thousands of characters. AI clients cap the size of a tool
+    result before passing it to the model. Over the cap, some reject the result
+    and others silently drop its middle. The model then sees a partial tool
+    list with no indication anything is missing, and starts guessing tool
+    names.
 
-    With include_schemas=true, the MCP server's describe_toolsets returns very
-    large responses: tens or hundreds of thousands of characters. AI clients
-    cap the size of a tool result before passing it to the model. Over the
-    cap, some reject the result and others silently drop its middle. The
-    model then sees a partial tool list with no indication anything is
-    missing, and starts guessing tool names.
+    This script converts the whole registry into small markdown files that
+    always fit, plus a rules file telling your AI client to use them.
 
-    This script converts the whole registry into small Markdown files that
-    always fit, plus the usage rules in <reference>\RULES.md. The server's
-    top-level tools (tools/list), which belong to no toolset, are listed too,
-    as toolsets\_top-level.md. Each client
-    rules file gets only a short pointer to RULES.md, so sessions that never
-    touch Unreal do not pay for the full rules.
-
-    Originally a port of generate_mcp_reference.py (now in "UE5.8 and UEFN").
-    It keeps that script's encoding (UTF-8 without a BOM), LF line endings and
-    ordering, but the content differs.
+    It is a port of generate_mcp_reference.py and produces byte-identical
+    output: UTF-8 without a BOM, LF line endings, the same ordering.
 
     Requires Windows PowerShell 5.1 or PowerShell 7+. No modules to install.
     The Unreal editor must be running with the ModelContextProtocol plugin
@@ -44,9 +32,7 @@
     MCP endpoint. Default http://127.0.0.1:8000/mcp
 
 .PARAMETER Out
-    Override the reference output directory. If used without -Project,
-    RULES.md uses absolute paths and no pointer is written into any client
-    rules file.
+    Override the reference output directory.
 
 .PARAMETER Budget
     Maximum characters per generated file. Default 5000.
@@ -57,32 +43,18 @@
     there are none. Any of: Cline, Claude, Agents, Cursor, Copilot, Windsurf,
     or All, or Auto.
 
-    The generated pointer to RULES.md sits between BEGIN/END
-    unreal-mcp-reference markers.
+    The generated rules sit between BEGIN/END unreal-mcp-reference markers.
     Text outside the markers is never touched.
 
 .PARAMETER KeepDump
-    Also save the raw describe_toolsets JSON (with schemas) under _raw\, and
-    the top-level tools as _raw\_top-level.json. Dumps of toolsets the server
-    no longer lists are removed (any other .json file there is too). A
-    toolset listed but not read this run (no tools, or an error) keeps its
-    earlier dump, as do the top-level tools when tools/list fails.
+    Also save the raw describe_toolset JSON under _raw\.
 
 .PARAMETER FromDump
     Regenerate from a previous -KeepDump directory instead of contacting the
-    server. Works with the editor closed. Each dump must keep its file name
-    (<toolset name>.json): the toolset is looked up by that name.
-    _top-level.json holds the top-level tools.
+    server. Works with the editor closed.
 
 .PARAMETER NoRules
-    Skip writing the pointer into client rules files. RULES.md is still
-    written with the reference.
-
-.PARAMETER PythonApproved
-    The project has approved chaining multi-step MCP work in the unsandboxed
-    execute_python without asking each time. The rules then tell the agent
-    to chain in execute_python; without the switch they tell it to ask the
-    user first.
+    Skip writing client rules files.
 
 .PARAMETER TimeoutSec
     Per-request timeout in seconds. Default 180.
@@ -98,9 +70,6 @@
 
 .EXAMPLE
     .\Generate-MCPReference.ps1 -Project "D:\Unreal\MyGame" -Url http://127.0.0.1:9000/mcp -KeepDump
-
-.EXAMPLE
-    .\Generate-MCPReference.ps1 -Project "D:\Unreal\MyGame" -KeepDump -PythonApproved
 #>
 
 [CmdletBinding()]
@@ -113,7 +82,6 @@ param(
     [switch]$KeepDump,
     [string]$FromDump,
     [switch]$NoRules,
-    [switch]$PythonApproved,
     [int]$TimeoutSec = 180,
     [switch]$Quiet
 )
@@ -153,45 +121,10 @@ $CursorFrontMatter = "---`ndescription: Unreal MCP tool reference usage rules`ng
 
 # Toolset name prefixes collapsed in the index to save space
 $IndexPrefixes = @('editor_toolset.toolsets.', 'animation_toolset.toolsets.')
-
-# Index groups, in display order: each maps to lower-case toolset-name
-# prefixes. UE 5.9 C++ toolsets are Module.Toolset (EditorToolset.*,
-# SequencerScripting.*), next to the remaining Python ones (such as
-# editor_toolset.toolsets.*). The first matching prefix wins; anything that
-# matches none goes under 'Other', which is always shown last. Keep prefixes
-# as specific as the module name allows, so a new toolset from another area
-# lands in 'Other' (where it is noticed) instead of a wrong group.
-$IndexGroups = [ordered]@{
-    'Editor, assets and levels'           = @('editor_toolset', 'editortoolset', 'blueprinttoolsets', 'texturegraphtoolset',
-                                              'meshpartitioneditor')
-    'UI (UMG, Slate, CommonUI)'           = @('umgeditor', 'widgetanimationtoolset', 'widgetfinder', 'widgetstaticanalysistoolset',
-                                              'mvvmtoolset', 'commonuitoolset', 'slateinspectortoolset', 'slatedebugger')
-    'Animation and Sequencer'             = @('animation_toolset', 'animationassistanttoolset', 'controlrigeditor',
-                                              'levelsequenceeditor', 'sequencer', 'sequencevalidator', 'templatesequenceeditor')
-    'Physics, simulation and deformers'   = @('physicstoolsets', 'chaosclothassettoolset', 'dataflow', 'optimusscripting')
-    'Niagara FX'                          = @('niagara')
-    'Audio (MetaSound)'                   = @('metasoundtoolset')
-    'Gameplay framework'                  = @('gastoolsets', 'gameplaytagstoolset', 'dataregistrytoolset')
-    'PCG'                                 = @('pcgtoolset', 'pcgeditor')
-    'Game AI, navigation and logic'       = @('aimodule', 'state_tree', 'conversation', 'worldconditions', 'navmeshtoolset')
-    'Testing, debugging, capture and profiling' = @('automationtesttoolset', 'consoletoolset', 'cheatstoolset', 'inputtoolset',
-                                                    'perftoolset', 'rewinddebuggertoolset', 'scenecapturetoolset', 'mediatoolset')
-    'Project, plugins and source control' = @('plugintoolset', 'gamefeaturestoolset', 'configsettingstoolset', 'sourcecontrol',
-                                              'filesystemtoolset', 'fabtoolset', 'livecodingtoolset')
-    'Agent and assistant tooling'         = @('aiassistanteditor', 'agentplugintoolset', 'toolsetregistry', 'unrealcanvas')
-    'Top-level tools (no toolset)'        = @('_top-level')
-}
-
-# The server's top-level tools (from tools/list) belong to no toolset. They
-# are written as one pseudo-toolset under this name: toolsets/_top-level.md,
-# _raw/_top-level.json, and a $ToolsetQuirks key of the same name. No real
-# toolset name starts with '_'.
-$TopLevelName = '_top-level'
-$TopLevelDescription = 'Tools the server offers directly, outside any toolset (most come from plugins).'
-# Top-level tools every client already knows; they are not listed.
-$MetaTools = @('list_toolsets', 'describe_toolsets', 'describe_tools', 'call_tool')
-# Built from the table, so a new group can never be left out of the index
-$GroupOrder = @($IndexGroups.Keys) + @('Other')
+$GroupOrder = @(
+    'Editor, assets and levels', 'Animation and Sequencer', 'Niagara FX',
+    'Gameplay Ability System', 'PCG', 'AI and logic', 'Other'
+)
 
 $Utf8NoBom = New-Object System.Text.UTF8Encoding $false
 $Invariant = [Globalization.CultureInfo]::InvariantCulture
@@ -305,22 +238,17 @@ function Invoke-MetaTool {
 function Get-OneLine {
     param([string]$Text, [int]$Limit = 95)
     if (-not $Text) { return '' }
-    # Server descriptions are hard-wrapped, so join the first paragraph's lines
-    # before cutting; anything dropped (the end of a long first paragraph, or
-    # any later paragraph) is marked '...' so agents know to fetch the full schema.
-    $paras = @(($Text.Trim() -replace "`r`n", "`n") -split "`n\s*`n")
-    $s = ($paras[0] -replace '\s+', ' ').Trim()
-    $more = $paras.Count -gt 1
+    $s = ($Text.Trim() -split "`n")[0].Trim()
+    $s = $s -replace '\s+', ' '
     # -creplace: case-sensitive, like Python's re.sub
     $s = $s -creplace '^(Provides t|T)ools for |^Provides ', ''
     if ($s.Length -gt 0) { $s = $s.Substring(0, 1).ToUpperInvariant() + $s.Substring(1) }
     if ($s.Length -gt $Limit) {
-        $s = $s.Substring(0, $Limit)
-        if ($s.Contains(' ')) { $s = $s.Substring(0, $s.LastIndexOf(' ')) }
-        $more = $true
+        $cut = $s.Substring(0, $Limit)
+        if ($cut.Contains(' ')) { $cut = $cut.Substring(0, $cut.LastIndexOf(' ')) }
+        # Return here: the final TrimEnd below would also strip the '...'
+        return $cut.TrimEnd(' ', '.', ',') + '...'
     }
-    # Add the '...' after TrimEnd, which would otherwise strip it
-    if ($more) { return $s.TrimEnd(' ', '.', ',') + '...' }
     return $s.TrimEnd(' ', '.', ',')
 }
 
@@ -415,13 +343,8 @@ function Get-TypeName {
             $it = if ($item.title) { ($item.title -split '\.')[-1] } else { 'Object' }
             return "[ref<$it>]"
         }
-        # Arrays of enums and of named structs keep their element type
-        if ($item -and (($item.PSObject.Properties.Name -contains 'enum') -or ($item.type -eq 'object' -and $item.title))) {
-            return '[' + (Get-TypeName $item $Enums) + ']'
-        }
-        # Scalars use the same names as top-level types (int, float, bool)
-        if ($item -and $item.type) { return '[' + (Get-TypeName $item $Enums) + ']' }
-        return '[any]'
+        $it2 = if ($item -and $item.type) { $item.type } else { 'any' }
+        return "[$it2]"
     }
     switch ($t) {
         'integer' { return 'int' }
@@ -431,10 +354,8 @@ function Get-TypeName {
     }
 }
 
-# -FullName keeps a dotted name whole (top-level tools are called by their
-# full name; toolset tools by the part after the toolset name).
 function Get-Signature {
-    param($Tool, [hashtable]$Enums, [switch]$FullName)
+    param($Tool, [hashtable]$Enums)
     $schema = $Tool.inputSchema
     $parts = @()
     if ($schema -and $schema.properties) {
@@ -449,15 +370,20 @@ function Get-Signature {
             $parts += $s
         }
     }
-    $short = if ($FullName) { $Tool.name } else { ($Tool.name -split '\.')[-1] }
+    $short = ($Tool.name -split '\.')[-1]
     return "$short($($parts -join ', '))"
 }
 
 function Get-IndexGroup {
     param([string]$Name)
     $n = $Name.ToLowerInvariant()
-    foreach ($g in $IndexGroups.Keys) {
-        foreach ($p in $IndexGroups[$g]) { if ($n.StartsWith($p, [StringComparison]::Ordinal)) { return $g } }
+    if ($n.StartsWith('editor_toolset'))    { return 'Editor, assets and levels' }
+    if ($n.StartsWith('animation_toolset')) { return 'Animation and Sequencer' }
+    if ($n.StartsWith('niagara'))           { return 'Niagara FX' }
+    if ($n.StartsWith('gastoolsets'))       { return 'Gameplay Ability System' }
+    if ($n.StartsWith('pcgtoolset'))        { return 'PCG' }
+    foreach ($p in @('aimodule', 'state_tree', 'conversation', 'worldconditions')) {
+        if ($n.StartsWith($p)) { return 'AI and logic' }
     }
     return 'Other'
 }
@@ -475,41 +401,6 @@ function Split-IntoChunks {
     if ($cur.Count -gt 0) { $chunks += ,@($cur) }
     # Comma prefix stops PowerShell unwrapping a single-element outer array.
     return ,$chunks
-}
-
-# Split Get-IndexBody output into index parts no larger than $Max chars
-# (a single heading plus row can still exceed it). Returns an array of line
-# arrays, like Split-IntoChunks.
-function Split-IndexBody {
-    param([string[]]$Lines, [int]$Max)
-    # Regroup the flat lines: a '## ' element opens a group, '' closes it.
-    $grpList = @(); $g = $null
-    foreach ($ln in $Lines) {
-        if ($ln.StartsWith('## ')) { $g = @{ Head = $ln; Rows = @() }; $grpList += $g }
-        elseif ($ln -and $g) { $g.Rows += $ln }
-    }
-    $parts = @(); $cur = @(); $size = 0
-    foreach ($g in $grpList) {
-        $first = $true
-        foreach ($row in $g.Rows) {
-            $head = if ($first) { $g.Head } else { $null }
-            $need = $row.Length + 1
-            if ($head) { $need += $head.Length + 2 }
-            if ($cur.Count -gt 0 -and ($size + $need) -gt $Max) {
-                $parts += ,@($cur); $cur = @(); $size = 0
-                if (-not $head) { $head = $g.Head -replace '^(## [^\n]+)', '$1 (continued)' }
-            }
-            if ($head) {
-                if ($cur.Count -gt 0) { $cur += ''; $size += 1 }
-                $cur += $head; $size += $head.Length + 1
-            }
-            $cur += $row; $size += $row.Length + 1
-            $first = $false
-        }
-    }
-    if ($cur.Count -gt 0) { $parts += ,@($cur) }
-    # Comma prefix stops PowerShell unwrapping a single-element outer array.
-    return ,$parts
 }
 
 # Relative path from $From to $To like Python's os.path.relpath, or $To
@@ -531,78 +422,50 @@ function Get-RelativePath {
 # Rules text
 # ==========================================================================
 
-# Short block written into client rules files (CLAUDE.md and so on). It is
-# loaded in every session, so it only points to RULES.md and carries the rules
-# that matter even when RULES.md is not read. {refdir} and {python-pointer}
-# are substituted when the block is written.
-$PointerTemplate = @'
-## Unreal MCP (UE 5.9 Preview)
-
-Before the first Unreal MCP call in a session, read `{refdir}/RULES.md`. In
-short: find the toolset in `{refdir}/INDEX.md`, read its signatures in
-`{refdir}/toolsets/`, then call the tool with `call_tool` (full toolset name,
-short tool name). Do not call `describe_toolsets`; for schemas the files
-leave out, make one `describe_tools` call covering all the tools you need.
-{python-pointer}
-'@
-
-# The full rules, written to <refdir>/RULES.md and read only when Unreal work
-# starts. Adapted for the UE 5.9 Preview meta-tools; no longer matches
-# RULES_TEMPLATE in generate_mcp_reference.py. A single-quoted here-string
-# needs no escaping; {refdir} and {python-rules} are substituted when the
-# file is written.
+# Kept word-for-word identical to RULES_TEMPLATE in generate_mcp_reference.py.
+# A single-quoted here-string needs no escaping; {refdir} is substituted below.
 $RulesTemplate = @'
 # Unreal MCP usage rules
 
-## Finding tools (do this first)
+## Finding tools - do this first
 
 This project contains a generated tool reference at `{refdir}/`.
 
 1. Read `{refdir}/INDEX.md` to find the toolset you need.
 2. Read `{refdir}/toolsets/<full toolset name>.md` for its exact tool names
    and signatures. If a toolset is split, the files end `.part1.md`,
-   `.part2.md` and so on; read all parts you need.
-3. If a parameter's type is a capitalised name outside `ref<...>`, look it up
-   in `{refdir}/ENUMS.md`. If it is listed (such as `EMaterialProperty`), it
-   is an enum: its values are in `ENUMS.md` itself or, when that file is
-   split, in the `{refdir}/ENUMS.part<N>.md` file it lists the enum under. If
-   it is not listed, it is a struct.
-4. The files are deliberately compact. Before calling, fetch the live schema
-   with `describe_tools` for any tool that has:
-   - a struct or untyped parameter (a capitalised type not in `ENUMS.md`, or
-     `object`, `[object]` or `any`);
-   - a one-line description ending in `...` (the rest was cut);
-   - a `string` parameter whose format the description does not give (a
-     path, JSON and so on).
+   `.part2.md` and so on - read all parts you need.
+3. If a parameter's type is a capitalised name such as `EMaterialProperty`,
+   it is an enum. Read `{refdir}/ENUMS.md` for its valid values.
+4. Call the tool through `call_tool`, passing the FULL toolset name.
 
-   Put every such tool into ONE call, by full name:
-   `tool_names=["EditorToolset.LevelToolset.TraceWorld",
-   "EditorToolset.ObjectToolset.SetProperties"]`.
-5. Call the tool through `call_tool` with `toolset_name` set to the FULL
-   toolset name and `tool_name` set to the short tool name (for example
-   `toolset_name="EditorToolset.AssetToolset"`, `tool_name="SaveAsset"`).{top-level-rules}
+**Use the files above rather than `describe_toolset`.** Its responses run to
+tens or hundreds of thousands of characters. Depending on your client, an
+oversized response may be rejected or silently truncated, so you could miss
+tools.
 
-**Do not call `describe_toolsets` or `list_toolsets`; use the files above.**
-Their responses are large enough to be cut or rejected by some clients, and
-`INDEX.md` already lists every toolset. There is no `describe_toolset`
-(singular) on UE 5.9.
+Call `describe_toolset` only when you need an exact schema the reference files
+leave out, such as an output schema or a nested input, and only if the toolset's
+file gives its `describe_toolset` size as 20k characters or less. If the response
+is rejected, go back to the files.
+
+`list_toolsets` is also unnecessary - `INDEX.md` lists every toolset.
 
 ## Reading signatures
 
 Signatures look like this:
 
 ```
-AddExpression(materialOrFunction: ref<Object>, expressionClass: ref<Object>, x?: int = 0, y?: int = 0)
+add_expression(material_or_function: ref<Object>, expression_class: ref<Class>, x?: int = 0, y?: int = 0)
 ```
 
 - `?` marks an optional parameter; `= 0` shows its default.
 - `ref<X>` means pass `{"refPath": "/Game/Path/Asset.Asset"}`.
-- `[X]` means an array of X; for example `[string]` is an array of strings.
-- A capitalised type outside `ref<...>` is an enum or a struct; see steps 3
-  and 4.
-- If a call still fails on a parameter, read the error before retrying: it
-  names the valid parameters or the type it expected. Use `describe_tools`
-  for the full schema rather than guessing.
+- `[string]` means an array of strings.
+- A capitalised type name is an enum - see `{refdir}/ENUMS.md`.
+- If you get a parameter wrong, the error response contains the complete input
+  schema for that tool. Read it and retry. That is the cheapest way to resolve
+  a schema question.
 
 ## If you get stuck
 
@@ -618,112 +481,31 @@ AddExpression(materialOrFunction: ref<Object>, expressionClass: ref<Object>, x?:
 ## Working efficiently
 
 - Batch independent operations into parallel tool calls.
-- There is no `ProgrammaticToolset` or `execute_tool_script` on UE 5.9. The
-  only way to chain many tool calls in one request is `execute_python`
-  (`toolset_name="editor_toolset.toolsets.python_scripting.PythonScriptingTools"`),
-  which runs **unsandboxed** Python with full editor access and can call
-  `call_tool` from the script.
-  {python-rules}
-  Call the PythonScriptingTools `read_me` tool once per conversation
-  before the first `execute_python`.
+- `editor_toolset.toolsets.programmatic.ProgrammaticToolset` can chain many
+  tool calls in a single request. Note that the meta-tools (`describe_toolset`,
+  `list_toolsets`) are NOT callable from inside its sandbox.
 - Verify once at the end of a task, not after every change.
 
 ## Known quirks
 
-Quirks that belong to one toolset are in that toolset's file, under "Known
-quirks" (for a split toolset, in its unsuffixed file); "(5.8)" marks one
-recorded on UE 5.8 and not yet re-confirmed on 5.9. The general ones:
+These have caught people out. They may not all apply to your engine version.
 
-- **Slow tasks refuse calls.** While the editor runs a slow task (texture
-  import, shader compile, package save), a call returns `Not run: the Unreal
-  Editor is running a slow task...` and changes nothing; retry it.
-- **Asset folders:** create assets in a sensible folder such as
-  `/Game/Materials`, not `/Game` root.
-- **Assets with no MCP tool** (Paper2D sprites, C++ data assets): see the
-  Known quirks in
-  `editor_toolset.toolsets.python_scripting.PythonScriptingTools`.
+- **Material output pins:** `output_name` for constant expressions is the empty
+  string `""`, not `"RGB"`. Passing `"RGB"` fails with
+  `Failed to connect to material property <MaterialProperty.MP_BASE_COLOR: 5>`.
+- **Constant3Vector** stores its value in property `Constant`, a LinearColor
+  with lowercase keys `{"r","g","b","a"}`.
+- **Constant** stores its value in property `R` (uppercase).
+- **`ObjectTools.set_properties`** takes `values` as a JSON *string*, not an
+  object.
+- **`AssetTools.save_assets`** takes `asset_paths` as an array of plain strings
+  such as `["/Game/Materials/M_Foo"]`, not refPath objects.
+- **`connect_to_output`** returns `null` on success. That is not an error.
+- Create assets in a sensible folder such as `/Game/Materials`, not `/Game`
+  root.
+- After editing a material graph, call `recompile` and then
+  `AssetTools.save_assets`.
 '@
-
-# What the rules say about execute_python, with and without -PythonApproved.
-$PythonText = if ($PythonApproved) {
-    @{
-        Pointer = "Chain multi-step work in one ``execute_python`` script: it is unsandboxed,`nbut this project approved it, so do not ask first."
-        Rules   = "This project approved ``execute_python`` for chaining multi-step work`n  without asking each time: prefer one script to many separate calls."
-    }
-} else {
-    @{
-        Pointer = 'Ask the user before using the unsandboxed `execute_python`.'
-        Rules   = "Ask the user before using it; without that approval, make individual`n  ``call_tool`` calls."
-    }
-}
-# The Rules text sits on its own lines inside a list item of $RulesTemplate,
-# so each line after the first carries the item's two-space indent.
-
-# Step 6 of the rules, replacing {top-level-rules} only when the server has
-# top-level tools ({refdir} is substituted afterwards).
-$TopLevelRules = @'
-
-6. Tools in `{refdir}/toolsets/_top-level.md` belong to no toolset; the
-   index lists them under "Top-level tools (no toolset)". Call one by its
-   name, either directly (your client may list it) or through `call_tool`
-   with `tool_name` set to that name and no `toolset_name`.
-   `describe_tools` takes the bare name too: `tool_names=["<ToolName>"]`.
-'@
-
-# Quirks written into one toolset's file under "Known quirks", so an agent
-# reads them only when it uses that toolset. Keys are full toolset names; a
-# key with no matching toolset is reported, so a renamed toolset is noticed.
-# (5.8) marks a quirk recorded on UE 5.8 and not yet re-confirmed on 5.9.
-$ToolsetQuirks = [ordered]@{
-    'EditorToolset.MaterialToolset' = @'
-- **Output pins:** single-output nodes (Time, Multiply, Sine, parameters) take `outputName` `""`; multi-output nodes (TextureSample, VectorParameter) take `"RGB"`, `"R"` and so on. `GetExpressionOutputNames` lists them.
-- (5.8) **Constant nodes** also take `""`: passing `"RGB"` fails with `Failed to connect to material property ...`. **Constant3Vector** stores its value in property `Constant`, a LinearColor with lowercase keys `{"r","g","b","a"}`; **Constant** stores it in `R` (uppercase).
-- (5.8) **`ConnectToOutput`** returns `null` on success. That is not an error.
-- (5.8) **Saving:** after editing a graph, call `Recompile`, then `EditorToolset.AssetToolset.SaveAsset` (one asset path per call).
-- **Material on an actor:** see the Known quirks in `EditorToolset.ObjectToolset`.
-'@
-    'EditorToolset.ObjectToolset' = @'
-- (5.8) **`values`** in `SetProperties` is a JSON *string*, not an object; the examples below show what goes inside it.
-- **Material on an actor:** `SetProperties` on the StaticMeshComponent with `{"OverrideMaterials": [{"refPath": "/Game/.../M_X.M_X"}]}`.
-- **Texture settings:** `SetProperties` takes enum names, for example `{"CompressionSettings": "TC_EditorIcon", "LODGroup": "TEXTUREGROUP_UI", "MipGenSettings": "TMGS_NoMipmaps"}` for UI art; then `EditorToolset.AssetToolset.SaveAsset`.
-'@
-    'EditorToolset.TextureToolset' = @'
-- **Imports:** each `ImportFile` is a slow task, so in a parallel batch of imports about half are refused: re-send only those.
-- **Texture settings:** see the Known quirks in `EditorToolset.ObjectToolset`.
-'@
-    'EditorToolset.LevelToolset' = @'
-- **Level saving:** in a level that uses One File Per Actor (it has a folder under `Content/__ExternalActors__`), save placed actors with `SaveActor`; the level package itself is usually not dirty.
-- **Empty actors from `AddToSceneFromClass`:** see the Known quirks in `EditorToolset.ActorToolset`.
-'@
-    'EditorToolset.ActorToolset' = @'
-- **Empty actors:** an `/Script/Engine.Actor` from `EditorToolset.LevelToolset.AddToSceneFromClass` gets a `DefaultSceneRoot` and an editor-only billboard, which inflates `GetActorBounds`; check component transforms instead.
-'@
-    'EditorToolset.AssetToolset' = @'
-- **Assets with no MCP tool** (Paper2D sprites, C++ data assets): see the Known quirks in `editor_toolset.toolsets.python_scripting.PythonScriptingTools`.
-'@
-    'EditorToolset.EditorAppToolset' = @'
-- **Builds:** `ExitEditor` (without discarding) closes the editor for a full build; wait for the process to exit first.
-- **PIE:** `StartPIE` / `StopPIE` run the current level. For screenshots, see the Known quirks in `SceneCaptureToolset.SceneCaptureToolset`; for console commands, see the Known quirks in `ConsoleToolset.ConsoleToolset`.
-'@
-    'SceneCaptureToolset.SceneCaptureToolset' = @'
-- **During PIE:** `CaptureGameViewport` with the world from `ListWorlds` (the `UEDPIE_0_...` one) screenshots the running game.
-- **Offscreen and editor views:** `Capture` renders offscreen like the game, so editor-only actors are missing from it. `CaptureEditorViewport` with a `captureTransform` returns a screenshot without moving the user's camera.
-- **Grey grid:** where a texture should be, it is the placeholder for a texture still loading: capture again.
-'@
-    'ConsoleToolset.ConsoleToolset' = @'
-- **During PIE:** `RunConsoleCommand` runs in the **editor** world, so a game-mode console command does nothing. Use `execute_python` instead (see `RULES.md` on whether to ask first): `unreal.SystemLibrary.execute_console_command(world, cmd)` with `world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world()`.
-'@
-    'PluginToolset.PluginToolset' = @'
-- **Default-on plugins:** `SetPluginEnabled` on a plugin the engine enables by default (such as Paper2D) returns `false` and writes nothing to the `.uproject`; add the entry by hand to make it explicit.
-'@
-    'AutomationTestToolset.AutomationTestToolset' = @'
-- **New session:** in a new editor session, `RunTests` returns nothing until `DiscoverTests` has run; `RunTestsByFilter` then runs a group.
-'@
-    'editor_toolset.toolsets.python_scripting.PythonScriptingTools' = @'
-- **Paper2D sprites:** no MCP tool creates them. Create with `AssetTools.create_asset(name, folder, unreal.PaperSprite, unreal.PaperSpriteFactory())` (the factory's starting texture is not exposed), then `set_editor_property` `source_uv`, `source_dimension` and `source_texture`; each set rebuilds the sprite's render data. To tint a placed sprite use `set_editor_property('sprite_color', ...)`: `set_sprite_color` did not stick in the editor.
-- **C++ data assets:** `create_asset(name, folder, unreal.MyDataAsset, None)` picks the data-asset factory itself. Struct fields that are `BlueprintReadOnly` cannot be assigned as Python attributes; use `struct.set_editor_property(...)`.
-'@
-}
 
 # ==========================================================================
 # Rules files
@@ -802,7 +584,7 @@ function Get-BackupPath {
 # Returns a list of @($relPath, $mode) pairs.
 function Write-Rules {
     param([string]$ProjectDir, [string]$RefDirRel, [string[]]$Keys)
-    $text = $PointerTemplate.Replace("`r`n", "`n").Replace('{refdir}', ($RefDirRel -replace '\\', '/')).Replace('{python-pointer}', $PythonText.Pointer)
+    $text = $RulesTemplate.Replace("`r`n", "`n").Replace('{refdir}', ($RefDirRel -replace '\\', '/'))
     $block = "$MarkBegin`n$($text.TrimEnd("`n"))`n$MarkEnd"
     $made = @()
     foreach ($k in $Keys) {
@@ -847,61 +629,6 @@ function Write-Rules {
 # Generation
 # ==========================================================================
 
-# Unwrap the toolset named $Name from a UE 5.9 describe_toolsets response
-# ({"toolsets": {name: schema}, "errors": {name: message}}). Throws if the
-# toolset is missing, quoting the server's error when it gives one. A bare
-# toolset object (the UE 5.8 describe_toolset shape) is returned unchanged.
-function Get-DescribedToolset {
-    param($Response, [string]$Name)
-    if (-not ($Response.PSObject.Properties.Name -contains 'toolsets')) { return $Response }
-    $match = $Response.toolsets.PSObject.Properties | Where-Object { $_.Name -ceq $Name } | Select-Object -First 1
-    if ($match) { return $match.Value }
-    $err = $null
-    if ($Response.errors) { $err = $Response.errors.PSObject.Properties | Where-Object { $_.Name -ceq $Name } | Select-Object -First 1 }
-    if ($err) { throw "server error: $($err.Value)" }
-    throw "toolset '$Name' not in the response"
-}
-
-# First sentence of an error message, at most 100 characters: the server's
-# "not found" errors go on to list every toolset.
-function Get-Brief {
-    param([string]$Message)
-    $s = (($Message -split '(?<=\.)\s', 2)[0] -replace '\s+', ' ').Trim()
-    if ($s.Length -gt 100) { $s = $s.Substring(0, 97) + '...' }
-    return $s
-}
-
-# Wrap top-level tools as the pseudo-toolset $TopLevelName. $Raw is what
-# -KeepDump saves: {"tools": [...]}.
-function New-TopLevelEntry {
-    param($Tools, [string]$Raw)
-    $data = [pscustomobject]@{ name = $TopLevelName; description = $TopLevelDescription; tools = @($Tools) }
-    return @{ Name = $TopLevelName; Raw = $Raw; Data = $data }
-}
-
-# The server's own MCP tools (tools/list), minus the meta-tools. Returns
-# $null when there are none.
-function Get-TopLevelTools {
-    $tools = @(); $cursor = $null; $seen = @()
-    do {
-        # A server that repeats a cursor would otherwise page for ever
-        if ($cursor) {
-            if ($seen -ccontains $cursor) { throw "tools/list repeated page cursor '$cursor'" }
-            $seen += $cursor
-        }
-        $params = if ($cursor) { '{"cursor":' + (ConvertTo-Json ([string]$cursor)) + '}' } else { '{}' }
-        $obj = (Invoke-Mcp -Body ('{"jsonrpc":"2.0","id":2,"method":"tools/list","params":' + $params + '}')) | ConvertFrom-Json
-        if ($obj.PSObject.Properties.Name -contains 'error' -and $obj.error) {
-            throw ("JSON-RPC error from tools/list: " + ($obj.error | ConvertTo-Json -Compress))
-        }
-        $tools += @($obj.result.tools | Where-Object { $_ -and $MetaTools -cnotcontains $_.name })
-        $cursor = $obj.result.nextCursor
-    } while ($cursor)
-    if ($tools.Count -eq 0) { return $null }
-    $raw = ConvertTo-Json -InputObject @{ tools = $tools } -Depth 100 -Compress
-    return New-TopLevelEntry $tools $raw
-}
-
 function Import-FromServer {
     Write-Info "Connecting to $Url"
     $sid = Connect-Mcp
@@ -917,77 +644,40 @@ function Import-FromServer {
     $names = Sort-Ordinal @($set)
     Write-Info "  found $($names.Count) candidate toolsets"
 
-    # $empty: toolsets the server lists but describes with no tools, which can
-    # be temporary (see the warning at the end). $keepDump: names whose
-    # earlier _raw dump must survive this run (see the raw dump step).
-    $out = @(); $skipped = @(); $empty = @(); $keepDump = @()
+    $out = @(); $skipped = @()
     foreach ($n in $names) {
         try {
-            # UE 5.9: describe_toolsets takes an array and omits schemas unless asked.
-            $raw  = Invoke-MetaTool -Name 'describe_toolsets' -Arguments @{ toolset_names = @($n); include_schemas = $true }
-            $data = Get-DescribedToolset ($raw | ConvertFrom-Json) $n
-            if (-not $data.tools) {
-                $skipped += $n; $empty += $n; $keepDump += $n
-                Write-Info ("    {0,-60} no tools" -f $n); continue
-            }
+            $raw  = Invoke-MetaTool -Name 'describe_toolset' -Arguments @{ toolset_name = $n }
+            $data = $raw | ConvertFrom-Json
+            if (-not $data.tools) { $skipped += $n; continue }
             $out += @{ Name = $n; Raw = $raw; Data = $data }
             Write-Info ("    {0,-60} {1,3} tools {2,8} chars" -f $n, @($data.tools).Count, $raw.Length)
         } catch {
-            # Listed but unreadable this run (a server error or a timeout): keep
-            # its earlier dump. Only toolsets the server no longer lists lose it.
-            $skipped += $n; $keepDump += $n
-            Write-Info ("    {0,-60} skipped: {1}" -f $n, (Get-Brief $_.Exception.Message))
+            $skipped += $n
+            Write-Info ("    {0,-60} skipped" -f $n)
         }
     }
-
-    $topFailed = $false
-    try {
-        $top = Get-TopLevelTools
-        if ($top) {
-            $out += $top
-            Write-Info ("    {0,-60} {1,3} tools {2,8} chars" -f "$TopLevelName (tools/list)", @($top.Data.tools).Count, $top.Raw.Length)
-        } else {
-            Write-Info ("    {0,-60} no tools besides the meta-tools" -f "$TopLevelName (tools/list)")
-        }
-    } catch {
-        # Keep the reference usable without them, and keep their earlier dump
-        $skipped += $TopLevelName; $keepDump += $TopLevelName; $topFailed = $true
-        Write-Info ("    {0,-60} skipped: {1}" -f "$TopLevelName (tools/list)", (Get-Brief $_.Exception.Message))
-    }
-    return @{ Toolsets = $out; Skipped = $skipped; Empty = $empty; KeepDump = $keepDump; TopFailed = $topFailed }
+    return @{ Toolsets = $out; Skipped = $skipped }
 }
 
 function Import-FromDump {
     param([string]$DumpDir)
     $files = Sort-Ordinal @(Get-ChildItem -LiteralPath $DumpDir -Filter '*.json' -File) { $_.FullName }
     if ($files.Count -eq 0) { throw "No .json files found in $DumpDir" }
-    $out = @(); $skipped = @(); $top = $null
+    $out = @(); $skipped = @()
     foreach ($f in $files) {
         $base = $f.Name.Substring(0, $f.Name.Length - 5)
-        if ($base -ceq $TopLevelName) {
-            try {
-                $raw = [IO.File]::ReadAllText($f.FullName, [Text.Encoding]::UTF8)
-                $obj = $raw | ConvertFrom-Json
-                if ($obj.tools) { $top = New-TopLevelEntry @($obj.tools) $raw }
-                else { $skipped += $base; Write-Info ("    {0,-60} no tools" -f $base) }
-            } catch { $skipped += $base; Write-Info ("    {0,-60} skipped: {1}" -f $base, (Get-Brief $_.Exception.Message)) }
-            continue
-        }
         if ($base.StartsWith('_')) { continue }
         try {
             $raw  = [IO.File]::ReadAllText($f.FullName, [Text.Encoding]::UTF8)
-            $data = Get-DescribedToolset ($raw | ConvertFrom-Json) $base
-        } catch { $skipped += $base; Write-Info ("    {0,-60} skipped: {1}" -f $base, (Get-Brief $_.Exception.Message)); continue }
-        if (-not $data.tools) { $skipped += $base; Write-Info ("    {0,-60} no tools" -f $base); continue }
+            $data = $raw | ConvertFrom-Json
+        } catch { $skipped += $base; continue }
+        if (-not $data.tools) { $skipped += $base; continue }
         $nm = if ($data.name) { $data.name } else { $base }
         $out += @{ Name = $nm; Raw = $raw; Data = $data }
     }
     Write-Info "Loaded $($out.Count) toolsets from $DumpDir"
-    if ($top) {
-        $out += $top
-        Write-Info "Loaded $(@($top.Data.tools).Count) top-level tools from $DumpDir"
-    }
-    return @{ Toolsets = $out; Skipped = $skipped; Empty = @(); KeepDump = @(); TopFailed = $false }
+    return @{ Toolsets = $out; Skipped = $skipped }
 }
 
 # Delete files from a previous run so none are left behind as stale.
@@ -996,8 +686,7 @@ function Clear-Generated {
     param([string]$OutDir)
     $removed = @()
     $previous = @(Get-ChildItem -LiteralPath (Join-Path $OutDir 'toolsets') -Filter '*.md' -File) +
-                @(Get-ChildItem -LiteralPath $OutDir -Filter 'INDEX.part*.md' -File) +
-                @(Get-ChildItem -LiteralPath $OutDir -Filter 'ENUMS.part*.md' -File)
+                @(Get-ChildItem -LiteralPath $OutDir -Filter 'INDEX.part*.md' -File)
     foreach ($f in $previous) {
         Remove-Item -LiteralPath $f.FullName -Force
         $removed += Get-RelativePath $OutDir $f.FullName
@@ -1048,24 +737,13 @@ function Get-IndexBody {
 # Write INDEX.md, shrinking descriptions and splitting if necessary.
 function Write-Index {
     param($Rows, [string]$OutDir, [int]$Budget, [int]$TotalTools)
-    $topRow = @($Rows | Where-Object { $_.Full -ceq $TopLevelName })
-    $tsCount = @($Rows).Count - $topRow.Count
-    $countLine = if ($topRow.Count -gt 0) {
-        "$tsCount toolsets with $($TotalTools - $topRow[0].Count) tools, plus $($topRow[0].Count) top-level tools in ``$TopLevelName``. The number in brackets is the tool count."
-    } else {
-        "$tsCount toolsets, $TotalTools tools. The number in brackets is the tool count."
-    }
-    $topStep = if ($topRow.Count -gt 0) {
-        @("4. ``$TopLevelName`` is not a toolset: call its tools by name, with no ``toolset_name``.")
-    } else { @() }
     $head = @(
         '# Unreal MCP - toolset index', '',
-        $countLine, '',
+        "$($Rows.Count) toolsets, $TotalTools tools. The number in brackets is the tool count.", '',
         '1. Find the toolset you need below.',
         '2. Read `toolsets/<full name>.md` for exact tool names and signatures.',
-        '3. Call it via `call_tool` with the FULL toolset name as `toolset_name` and the short tool name as `tool_name`.') +
-        $topStep + @('',
-        'Use these files rather than `describe_toolsets`, whose responses with schemas can exceed client size limits. For exact schemas, call `describe_tools` with `tool_names=["<Toolset>.<Tool>", ...]`, several tools per call.', ''
+        '3. Call it via `call_tool` using the FULL toolset name.', '',
+        'Use the toolset files rather than `describe_toolset`, which can exceed client size limits. Call it only for an exact schema, when the toolset file gives its size as 20k characters or less.', ''
     )
 
     # Try progressively terser descriptions before resorting to splitting.
@@ -1078,19 +756,9 @@ function Write-Index {
         }
     }
 
-    # Still too large: split across INDEX.partN.md files, whole rows at a
-    # time. A heading is only written together with at least one of its rows,
-    # and a part that starts inside a group repeats that group's heading
-    # (prefix note included), marked (continued).
+    # Still too large: split by group across INDEX.partN.md files.
     $bodyLines = Get-IndexBody $Rows 0
-    $groups = Split-IndexBody -Lines $bodyLines -Max ([Math]::Max($Budget - 400, 800))
-    if ($groups.Count -le 1) {
-        # The names-only body fits one part but not under the head text above:
-        # split it into two (rarely three) roughly equal parts rather than write
-        # a "part 1 of 1".
-        $half = [int][Math]::Ceiling(($bodyLines -join "`n").Length / 2) + 100
-        $groups = Split-IndexBody -Lines $bodyLines -Max $half
-    }
+    $groups = Split-IntoChunks -Lines $bodyLines -Max ([Math]::Max($Budget - 400, 800))
     $paths = @(); $partNames = @()
     for ($i = 0; $i -lt $groups.Count; $i++) {
         $pn = "INDEX.part$($i + 1).md"
@@ -1118,31 +786,14 @@ $ToolsDir = Join-Path $OutDir 'toolsets'
 $loaded = if ($FromDump) { Import-FromDump $FromDump } else { Import-FromServer }
 $toolsets = $loaded.Toolsets
 $skipped = $loaded.Skipped
-$emptyToolsets = @($loaded.Empty)
-if (@($toolsets | Where-Object { $_.Name -cne $TopLevelName }).Count -eq 0) { throw "No toolsets with tools were found." }
+if ($toolsets.Count -eq 0) { throw "No toolsets with tools were found." }
 
 # ---- optional raw dump ----
-$staleRaw = @(); $keptRaw = @()
 if ($KeepDump -and -not $FromDump) {
     $rawDir = Join-Path $OutDir '_raw'
     New-Item -ItemType Directory -Path $rawDir -Force | Out-Null
     foreach ($ts in $toolsets) {
         Write-TextFile (Join-Path $rawDir "$($ts.Name).json") $ts.Raw
-    }
-    # Remove the dumps of toolsets this run did not see, so a -FromDump rebuild
-    # cannot bring them back. Keep the dump of a toolset listed but not read
-    # this run (no tools, often temporary, or an error) and of top-level tools
-    # that could not be read: the last good dump is then still there for a
-    # rebuild.
-    # File names compare without case, as NTFS does: rewriting Foo.json as
-    # foo.json keeps the old name, which must not then count as stale.
-    $dumped = @($toolsets | ForEach-Object { $_.Name })
-    foreach ($f in @(Get-ChildItem -LiteralPath $rawDir -Filter '*.json' -File)) {
-        $base = $f.Name.Substring(0, $f.Name.Length - 5)
-        if ($dumped -contains $base) { continue }
-        if (@($loaded.KeepDump) -contains $base) { $keptRaw += $f.Name; continue }
-        Remove-Item -LiteralPath $f.FullName -Force
-        $staleRaw += $f.Name
     }
     Write-Info "Raw schemas saved to $rawDir"
 }
@@ -1154,7 +805,6 @@ $removed = Clear-Generated $OutDir
 $Enums = @{}
 $indexRows = @()
 $written = @()
-$quirkOver = @()
 
 foreach ($ts in $toolsets) {
     $full  = $ts.Name
@@ -1163,56 +813,26 @@ foreach ($ts in $toolsets) {
     $lines = @()
     foreach ($t in $tools) {
         $desc = Get-OneLine $t.description
-        $sig  = Get-Signature $t $Enums -FullName:($full -ceq $TopLevelName)
+        $sig  = Get-Signature $t $Enums
         if ($desc) { $lines += "- ``$sig```n  $desc" } else { $lines += "- ``$sig``" }
     }
 
     $tsDesc = Get-FullText $ts.Data.description
-    $sigNotes = "Params marked ``?`` are optional. ``ref<X>`` means ``{`"refPath`": `"...`"}``.`n" +
-                "A capitalised type outside ``ref<...>`` is an enum if ``../ENUMS.md`` lists it, otherwise a struct.`n"
-    $header = if ($full -ceq $TopLevelName) {
-        "# $full (top-level tools)`n`n$tsDesc`n`n" +
-        "These tools belong to no toolset, so ``list_toolsets`` does not show them; your client may list them itself.`n" +
-        "Call one by its name directly, or via ``call_tool`` with ``tool_name`` set to the name shown below and no ``toolset_name``.`n" +
-        $sigNotes +
-        "For exact schemas use ``describe_tools`` with ``tool_names=[`"<ToolName>`", ...]``, several tools per call.`n`n"
-    } else {
-        "# $full`n`n$tsDesc`n`n" +
-        "Call via ``call_tool`` with ``toolset_name=`"$full`"`` and ``tool_name`` set to the short name shown below.`n" +
-        $sigNotes +
-        "For exact schemas use ``describe_tools`` with ``tool_names=[`"$full.<ToolName>`", ...]``, several tools per call.`n`n"
-    }
+    $sizeK  = [Math]::Max(1, [int][Math]::Floor(($ts.Raw.Length + 500) / 1000))
+    $header = "# $full`n`n$tsDesc`n`n" +
+              "Call via ``call_tool`` with ``toolset_name=`"$full`"``.`n" +
+              "Params marked ``?`` are optional. ``ref<X>`` means ``{`"refPath`": `"...`"}``.`n" +
+              "Capitalised types such as ``EMaterialProperty`` are enums - see ``../ENUMS.md``.`n" +
+              "``describe_toolset`` returns about ${sizeK}k characters for this toolset.`n`n"
 
-    # Toolset-specific quirks: in the single file, or for a split toolset in
-    # its unsuffixed pointer file, which an agent reads before the parts (each
-    # part names it). Only toolsets with quirks get the "## Tools" heading
-    # that separates the quirks from the signatures. Keys match case-sensitively,
-    # like the orphan check after the loop.
-    $quirkSection = ''
-    if (@($ToolsetQuirks.Keys) -ccontains $full) {
-        $quirkSection = "## Known quirks`n`n" + $ToolsetQuirks[$full].Replace("`r`n", "`n").TrimEnd("`n") + "`n"
-    }
-
-    # Quirks do not count towards the split: a toolset that fits one file
-    # without them stays one file (one read for the agent) even if its quirks
-    # take it over the budget; the report lists such files separately.
     $bodyBudget = [Math]::Max($Budget - $header.Length - 200, 800)
     $groups = Split-IntoChunks -Lines $lines -Max $bodyBudget
-    $plainSize = $header.Length + ($lines -join "`n").Length + 1
-    if ($quirkSection -and $groups.Count -eq 1 -and $plainSize -le $Budget -and
-        ($plainSize + $quirkSection.Length + "`n## Tools`n`n".Length) -gt $Budget) {
-        $quirkOver += Join-Path $ToolsDir "$full.md"
-    }
 
     $partNames = @()
     for ($i = 0; $i -lt $groups.Count; $i++) {
         $suffix = if ($groups.Count -eq 1) { '' } else { ".part$($i + 1)" }
         $fname  = "$full$suffix.md"
-        $seeQuirks = if ($quirkSection) { "Known quirks for this toolset: see ``$full.md``.`n`n" } else { '' }
-        $head   = if ($i -gt 0) { "# $full (part $($i + 1) of $($groups.Count))`n`n$seeQuirks" }
-                  elseif ($groups.Count -eq 1 -and $quirkSection) { $header + $quirkSection + "`n## Tools`n`n" }
-                  elseif ($groups.Count -eq 1) { $header }
-                  else { $header + $seeQuirks }
+        $head   = if ($i -eq 0) { $header } else { "# $full (part $($i + 1) of $($groups.Count))`n`n" }
         $path   = Join-Path $ToolsDir $fname
         Write-TextFile $path ($head + ($groups[$i] -join "`n") + "`n")
         $partNames += $fname
@@ -1223,81 +843,28 @@ foreach ($ts in $toolsets) {
     # leave a pointer at the unsuffixed name so stale reads still work.
     if ($groups.Count -gt 1) {
         $ptr = Join-Path $ToolsDir "$full.md"
-        $ptrQuirks = if ($quirkSection) { "`n" + $quirkSection } else { '' }
-        $ptrHead = if ($full -ceq $TopLevelName) {
-            "# $full (top-level tools)`n`n$tsDesc`n`n" +
-            "These tools belong to no toolset: call one by its name, with no ``toolset_name``.`n`n" +
-            "They are split across $($groups.Count) files. Read these instead:`n`n"
-        } else { "# $full`n`nThis toolset is split across $($groups.Count) files. Read these instead:`n`n" }
-        Write-TextFile $ptr ($ptrHead +
-                             (($partNames | ForEach-Object { "- ``$_``" }) -join "`n") + "`n" + $ptrQuirks)
+        Write-TextFile $ptr ("# $full`n`nThis toolset is split across $($groups.Count) files. Read these instead:`n`n" +
+                             (($partNames | ForEach-Object { "- ``$_``" }) -join "`n") + "`n")
         $written += $ptr
     }
 
     $indexRows += @{ Full = $full; Desc = (Get-OneLine $ts.Data.description 62); Count = $tools.Count }
 }
 
-# A quirk keyed to a toolset the registry no longer has would be lost silently
-$tsNames = @($toolsets | ForEach-Object { $_.Name })
-$orphanQuirks = @($ToolsetQuirks.Keys | Where-Object { $tsNames -cnotcontains $_ })
-
 # ---- INDEX.md (budget aware) ----
 $totalTools = [int](($indexRows | ForEach-Object { $_.Count } | Measure-Object -Sum).Sum)
 $written += Write-Index $indexRows $OutDir $Budget $totalTools
 
-# ---- ENUMS.md (split into ENUMS.partN.md when over budget) ----
-$enumIntro = 'A parameter whose type is one of these names accepts only the listed values.'
-$enumTexts = @(foreach ($k in (Sort-Ordinal @($Enums.Keys))) {
-    "## $k`n`n" + (($Enums[$k] | ForEach-Object { "``$_``" }) -join ', ') + "`n"
-})
+# ---- ENUMS.md ----
+$el = @('# Enum values', '', 'A parameter whose type is one of these names accepts only the listed values.', '')
+foreach ($k in (Sort-Ordinal @($Enums.Keys))) {
+    $el += "## $k`n"
+    $el += (($Enums[$k] | ForEach-Object { "``$_``" }) -join ', ')
+    $el += ''
+}
 $enumsPath = Join-Path $OutDir 'ENUMS.md'
-$single = "# Enum values`n`n$enumIntro`n`n" + ($enumTexts -join "`n")
-$enumParts = @()
-if ($single.Length -gt $Budget) {
-    # Pack whole entries into as few parts as the budget allows, then even out
-    # their sizes: an agent reads ENUMS.md plus one part, so the largest part
-    # sets the cost. An entry longer than $enumMax gets a part of its own; if
-    # that part exceeds the budget, the report warns about it.
-    $enumMax = [Math]::Max($Budget - 200, 800)
-    $enumParts = Split-IntoChunks -Lines $enumTexts -Max $enumMax
-    $total = ($enumTexts | ForEach-Object { $_.Length + 1 } | Measure-Object -Sum).Sum
-    $limit = [int][Math]::Ceiling($total / $enumParts.Count)
-    while ($limit -lt $enumMax) {
-        $even = Split-IntoChunks -Lines $enumTexts -Max $limit
-        if ($even.Count -le $enumParts.Count) { $enumParts = $even; break }
-        $limit += 100
-    }
-}
-if ($enumParts.Count -le 1) {
-    # Fits, or would only make one part: a split would gain nothing
-    Write-TextFile $enumsPath $single
-    $written += $enumsPath
-} else {
-    $listing = @()
-    for ($i = 0; $i -lt $enumParts.Count; $i++) {
-        $pn = "ENUMS.part$($i + 1).md"
-        $pp = Join-Path $OutDir $pn
-        Write-TextFile $pp ("# Enum values (part $($i + 1) of $($enumParts.Count))`n`n$enumIntro`n`n" + ($enumParts[$i] -join "`n"))
-        $written += $pp
-        $names = @($enumParts[$i] | ForEach-Object { ($_ -split "`n")[0].Substring(3) })
-        $listing += "- ``$pn``: " + (($names | ForEach-Object { "``$_``" }) -join ', ')
-    }
-    Write-TextFile $enumsPath ("# Enum values`n`n" +
-        "A parameter whose type is one of these names accepts only the values listed for it in its part file. " +
-        "The values are split across $($enumParts.Count) files; find the enum below and read only its file:`n`n" +
-        ($listing -join "`n") + "`n")
-    $written += $enumsPath
-}
-
-# ---- RULES.md: the full rules; client rules files only point here ----
-# Paths in it are relative to the project root, where the agent works
-# (absolute when no -Project is given).
-$rulesRef = if ($Project) { (Get-RelativePath $Project $OutDir) -replace '\\', '/' } else { $OutDir -replace '\\', '/' }
-$rulesPath = Join-Path $OutDir 'RULES.md'
-$hasTop = @($toolsets | Where-Object { $_.Name -ceq $TopLevelName }).Count -gt 0
-$topRules = if ($hasTop) { $TopLevelRules.Replace("`r`n", "`n").TrimEnd("`n") } else { '' }
-Write-TextFile $rulesPath ($RulesTemplate.Replace("`r`n", "`n").Replace('{top-level-rules}', $topRules).Replace('{refdir}', $rulesRef).Replace('{python-rules}', $PythonText.Rules).TrimEnd("`n") + "`n")
-$written += $rulesPath
+Write-TextFile $enumsPath (($el -join "`n") + "`n")
+$written += $enumsPath
 
 $writtenRel = @($written | ForEach-Object { Get-RelativePath $OutDir $_ })
 $stale = @($removed | Where-Object { $writtenRel -notcontains $_ })
@@ -1332,68 +899,30 @@ if (-not $NoRules) {
 
 # ---- report ----
 $sizes = @($written | ForEach-Object { (Get-Item -LiteralPath $_).Length })
-# RULES.md is a fixed template, read once per session, so it is not held to
-# the per-file budget (shorten $RulesTemplate instead).
-$over = @($written | Where-Object { $_ -ne $rulesPath -and $quirkOver -notcontains $_ -and (Get-Item -LiteralPath $_).Length -gt $Budget })
+$over = @($written | Where-Object { (Get-Item -LiteralPath $_).Length -gt $Budget })
 
 Write-Host "`n=== Done ==="
-$topCount = @($indexRows | Where-Object { $_.Full -ceq $TopLevelName } | ForEach-Object { $_.Count })
-Write-Host "  toolsets      : $(@($toolsets | Where-Object { $_.Name -cne $TopLevelName }).Count)"
-Write-Host "  top-level     : $(if ($topCount.Count -gt 0) { "$($topCount[0]) tools ($TopLevelName)" } else { 'none' })"
-Write-Host "  tools         : $totalTools$(if ($topCount.Count -gt 0) { " ($($totalTools - $topCount[0]) in toolsets, $($topCount[0]) top-level)" })"
+Write-Host "  toolsets      : $($toolsets.Count)"
+Write-Host "  tools         : $totalTools"
 Write-Host "  enum types    : $($Enums.Count)"
 Write-Host "  files written : $($written.Count)"
 Write-Host "  largest file  : $(($sizes | Measure-Object -Maximum).Maximum) chars (budget $Budget)"
-Write-Host "  python        : $(if ($PythonApproved) { 'execute_python approved (-PythonApproved)' } else { 'ask before execute_python' })"
-if ($skipped.Count -gt 0) { Write-Host "  skipped       : $($skipped.Count) entries with no tools or an error (listed above unless -Quiet)" }
+if ($skipped.Count -gt 0) { Write-Host "  skipped       : $($skipped.Count) entries with no tools" }
 if ($stale.Count -gt 0) {
     Write-Host "  stale removed : $($stale.Count) file(s) from a previous run"
     foreach ($name in (Sort-Ordinal $stale)) { Write-Host "    $name" }
 }
-if ($staleRaw.Count -gt 0) {
-    Write-Host "  stale dumps   : $($staleRaw.Count) file(s) removed from _raw (not listed by the server)"
-    foreach ($name in (Sort-Ordinal $staleRaw)) { Write-Host "    $name" }
-}
-if ($keptRaw.Count -gt 0) {
-    Write-Host "  kept dumps    : $($keptRaw.Count) earlier file(s) kept in _raw (not read this run)"
-    foreach ($name in (Sort-Ordinal $keptRaw)) { Write-Host "    $name" }
-}
-if ($emptyToolsets.Count -gt 0) {
-    Write-Host "`n  WARNING: $($emptyToolsets.Count) toolset(s) listed by the server with no tools, so missing from this reference:"
-    foreach ($n in $emptyToolsets) { Write-Host "    $n" }
-    Write-Host "  A plugin's toolset can register empty until its own UI has loaded (Unreal Canvas's"
-    Write-Host "  does until its panel attaches). Wait for it, then run the generator again."
-}
-if ($loaded.TopFailed) {
-    Write-Host "`n  WARNING: tools/list failed, so the server's top-level tools are missing from this reference"
-    Write-Host "  (the error is shown above unless -Quiet). Run the generator again once the server answers."
-}
 if ($over.Count -gt 0) {
     Write-Host "`n  WARNING: $($over.Count) file(s) exceed the budget:"
     foreach ($p in $over) { Write-Host ("    {0,7}  {1}" -f (Get-Item -LiteralPath $p).Length, (Split-Path $p -Leaf)) }
-    Write-Host "  Each holds an item that is never cut: a toolset's full description, a single"
-    Write-Host "  tool line or a single enum. A smaller -Budget will not shrink these files."
-}
-if ($quirkOver.Count -gt 0) {
-    Write-Host "`n  Over the budget only because of their quirks in `$ToolsetQuirks (kept as one file on purpose):"
-    foreach ($p in $quirkOver) { Write-Host ("    {0,7}  {1}" -f (Get-Item -LiteralPath $p).Length, (Split-Path $p -Leaf)) }
-}
-if ($orphanQuirks.Count -gt 0) {
-    Write-Host "`n  WARNING: quirks in `$ToolsetQuirks for toolset(s) the registry does not have (renamed or removed?):"
-    foreach ($q in $orphanQuirks) { Write-Host "    $q" }
+    Write-Host "  Re-run with a smaller -Budget. A toolset's full description is never cut, so its"
+    Write-Host "  file stays over if the description alone exceeds the budget."
 }
 Write-Host "`n  Reference: $OutDir"
 if ($made.Count -gt 0) {
     Write-Host "  Rules files:"
     foreach ($m in $made) { Write-Host ("    {0,-40} {1}" -f $m[0], $m[1]) }
 }
-if (@($made | Where-Object { $_[1] -ne 'unchanged' }).Count -gt 0) {
-    Write-Host "`nNext: start a NEW chat/task in your AI client so the pointer loads,"
-    Write-Host "then ask it to do something in Unreal. It should read RULES.md and"
-    Write-Host "INDEX.md first, then use one describe_tools call for any schema the files leave out."
-} elseif ($made.Count -gt 0) {
-    Write-Host "`nThe pointer was already up to date; no restart is needed."
-} else {
-    Write-Host "`nNo pointer was written. Tell your AI client to read $rulesPath"
-    Write-Host "before using the Unreal MCP tools."
-}
+Write-Host "`nNext: start a NEW chat/task in your AI client so the rules load,"
+Write-Host "then ask it to do something in Unreal. It should read INDEX.md"
+Write-Host "first, and call describe_toolset only for an exact schema."
