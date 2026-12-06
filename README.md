@@ -1,236 +1,322 @@
-# Unreal MCP reference generator (UE 5.9 and UEFN 44.0 and later)
+# Unreal MCP Reference Generator
 
-`Generate-MCPReference.ps1` turns the live Unreal MCP tool registry into a small offline reference that AI coding agents read instead of querying the server for every tool: one Markdown file per toolset, one for the server's top-level tools, an index, an enum list and the agent rules. It also writes a short pointer to those rules into the project's client rules files (`CLAUDE.md` and similar; called "rules files" below).
+> **UE 5.8 and UEFN before 44.0 only.** This is the generator for projects still on UE 5.8 and for UEFN projects before UEFN 44.0, whose MCP server still has `describe_toolset`. For UE 5.9 projects, and for UEFN 44.0 and later (its server has the 5.9 meta-tools, so these scripts fail on it), use `Generate-MCPReference.ps1` in the parent folder (see its `README.md`), which writes UEFN rules for 44.0. Run the commands below from this `UE5.8 and UEFN` folder or by full path; from the parent folder, `.\Generate-MCPReference.ps1` runs the 5.9 script. For how UEFN's server before 44.0 differed from UE 5.8 and 5.9, see [Where UEFN fits](https://claude.ai/artifact/P2AJTy3mwWhyiDM9ftnWBD#h-uefn).
 
-This generator targets the UE 5.9 MCP server (tested on the 5.9 Preview) and, from UEFN 44.0, the UEFN one, which has the same meta-tools; a UEFN project gets rules written for UEFN (see [UEFN projects](#uefn-projects)). The 5.8 generator, with its PowerShell and Python scripts and its own README, is kept in the `UE5.8 and UEFN` subfolder for projects still on UE 5.8 and for UEFN before 44.0. The `Measuring Tool` subfolder holds the script behind the figures in [Is it worth it on 5.9?](#is-it-worth-it-on-59).
+Makes the Unreal MCP server's tools discoverable by AI coding assistants that
+would otherwise only see part of them.
 
-## Origin
+**Run one script. Get a small set of Markdown files your assistant can actually
+read, plus a rules file that tells it to.**
 
-This tool began as a rough script that the Epic Games Education team shared with Unreal Authorized Instructors in one of its monthly calls, for them to pass on to their students. Pino De Francesco, an Unreal Authorized Instructor, expanded it into the generator in this repository and published it for anyone to use. Claude Code is in charge of keeping the generator, and the [comparison of the 5.8, 5.9 and UEFN registries](https://claude.ai/artifact/P2AJTy3mwWhyiDM9ftnWBD) that goes with it, up to date as the Unreal Engine and UEFN MCP servers change. This generator is independent: it is not an Epic Games product and is not endorsed or supported by Epic Games.
+---
 
-## What changed in the 5.9 server
+## The problem in one paragraph
 
-The 5.8 generator fails on 5.9, and on UEFN from 44.0, whose server changed the same way. Even run from a dump, it would write 5.8 rules (or, in a UEFN project, rules for UEFN before 44.0) into the rules files, so do not use it on a 5.9 project or a UEFN 44.0 one. On 5.9:
+The Unreal MCP server exposes its tools through `describe_toolset`. Those
+responses are big: on a stock UE 5.8 install, the material toolset returns
+about 26,000 characters and the Niagara system toolset about 278,000. AI clients
+cap the size of a tool result before handing it to the model. Some reject an
+oversized result openly (Claude Code does, and saves the full text to a file).
+Others drop the middle of the response and **nothing tells the model it
+happened**. It sees the first few and last few tools, assumes that is the whole
+list, and starts guessing names for the ones it cannot see.
 
-- **`describe_toolset` is gone.** The server answers it with `Unknown tool`. Its replacements are `describe_toolsets` (takes a list of names; schemas only with `include_schemas=true`) and `describe_tools` (exact schemas for named tools).
-- **`ProgrammaticToolset` is gone**, so calls can no longer be chained with `execute_tool_script`. The only way to chain calls is the unsandboxed `execute_python`.
-- **Most tool names changed.** Most toolsets are now C++ with PascalCase names, and `call_tool` takes the toolset name and the short tool name separately.
-- **Plugins can add top-level tools.** Next to the four meta-tools (`list_toolsets`, `describe_toolsets`, `describe_tools`, `call_tool`), a plugin can register tools that belong to no toolset; the Unreal Canvas plugins registered 66 of them as of 2026-11-21. `list_toolsets` does not show them, so the generator reads them from the MCP `tools/list` call. They are called by name, without a toolset name.
+Measured on one real task ("create a blue material with roughness 0 and
+metallic 100%"):
 
-## Running it
+| | Tool calls | Time | Failed calls |
+|---|---|---|---|
+| Before | 154 | 16 min | 49 |
+| After | 20 | 2 min | 0 |
 
-### Requirements
+In the "before" run the model eventually recovered the API by grepping
+`Dispatching toolset tool:` lines out of the Unreal log from a previous
+session. It worked, but it is not a plan.
 
-- The UE 5.9 editor (or UEFN 44.0 or later) running with the project open, and its MCP server listening (default `http://127.0.0.1:8000/mcp`). On UEFN, start the server from the editor's MCP settings if it is not running.
-- Windows PowerShell 5.1 or PowerShell 7. There is no Python port of the 5.9 generator.
+---
 
-To check the server: `Get-NetTCPConnection -LocalPort 8000 -State Listen`. If nothing is listening, run `ModelContextProtocol.StartServer` in the Unreal console (on UEFN, use the editor's MCP settings).
+## What this does
 
-### Quick start
+1. Connects to your running Unreal MCP server.
+2. Enumerates every registered toolset (C++ and Python alike, since it reads
+   the live registry).
+3. Writes one small Markdown file per toolset: its full description (which can
+   hold usage rules), then tool names, parameters, types, which are optional,
+   defaults, and a one-line description of each tool.
+4. Writes `INDEX.md`, grouped by area (editor, Verse and Scene Graph,
+   Fortnite devices, UI, Sequencer and so on), so the assistant can find the
+   right toolset.
+5. Writes `ENUMS.md` with valid values for every enum parameter, and
+   `STRUCTS.md` with the fields of every struct parameter (a JSON object such
+   as a search filter).
+6. Writes a rules file for your AI client telling it to read those files first,
+   and to call `describe_toolset` only for an exact schema, when the toolset's
+   file gives its `describe_toolset` size as 20k characters or less. A UEFN
+   project before 44.0 gets rules written for UEFN (see
+   [UEFN projects](#uefn-projects)).
 
-From the project root:
+Every generated file is kept under a size budget you control, so nothing gets
+truncated. The exceptions are items that are never cut: a toolset's own
+description, a single tool line, or a single struct. A file holding one that is
+longer than the budget stays over, and the script warns you.
 
-```powershell
-& "<path to the generator>\Generate-MCPReference.ps1" -Project . -KeepDump
+---
+
+## Requirements
+
+- Unreal Engine with the **ModelContextProtocol** plugin enabled, or UEFN
+  before 44.0
+- The editor **running**, with the server started
+- Either **Python 3.8+** (any OS) or **Windows PowerShell 5.1+** (pick one;
+  no packages to install)
+
+On UEFN, start the server from the editor's MCP settings if it is not
+running.
+
+On Unreal Engine, if nothing is listening on the port, run this in the
+Unreal console:
+
+```
+ModelContextProtocol.StartServer
 ```
 
-Add `mcp_reference/_raw/` to the project's `.gitignore` (in a UEFN project under Lore, its `.loreignore`) if it is not there yet: the dump is about 3 MB of JSON, only needed on the machine that made it.
+Check it is up:
 
-The run takes about a minute. Then start a **new** agent session: rules files load when a session starts, so an open conversation does not see the update. If the pointer did not change, the script says no restart is needed.
+```powershell
+Get-NetTCPConnection -LocalPort 8000 -State Listen
+```
 
-`-KeepDump` saves the raw server responses, so the reference can be rebuilt later with the editor closed (see Rebuilding without the editor) and compared against other engine versions.
+---
 
-### Checking it worked
+## Quick start
 
-Start a new session and ask for something small, such as "create a material named M_Test with a red base colour".
+### Python (any platform)
 
-- **Good:** the agent reads `mcp_reference/RULES.md`, then the index, then the material toolset file, makes one `describe_tools` call if needed, then calls the tools.
-- **Bad:** it calls `describe_toolsets` or `list_toolsets`, or guesses tool names. Check that the pointer block is in your client's rules file (such as `CLAUDE.md`), that `mcp_reference` sits at the project root, and that the session is new.
+```bash
+python generate_mcp_reference.py --project "C:/Path/To/YourProject"
+```
 
-### Keeping it current
+### PowerShell (Windows, no Python needed)
 
-The reference is a snapshot of the registry. Re-run the script after every engine update; on a Preview build the registry can change between releases. Then check the index for an "Other" group: every current toolset has a group, so anything there is new, and its name prefix belongs in `$IndexGroups`.
+```powershell
+.\Generate-MCPReference.ps1 -Project "C:\Path\To\YourProject"
+```
 
-Run it once the editor has fully loaded, including any plugin panels. A plugin's toolset can register with no tools until its own UI has loaded: the `UnrealCanvasBridge` toolset stays empty until the Unreal Canvas panel attaches, which can take a few minutes after the editor opens. A toolset listed with no tools is left out of the reference, and the script ends with a warning naming it; wait, then run it again. It also warns when `tools/list` fails, since the top-level tools are then missing.
+Then **start a brand new chat or task** in your AI assistant. Rules files load
+at the start of a session, so an existing conversation will not pick them up.
 
-## What it writes
-
-| Path | Contents |
-|---|---|
-| `mcp_reference/INDEX.md` | Every toolset, grouped by area, with its tool count. One-line descriptions are shortened, then dropped, to fit the budget. When even that does not fit (it does not on the current 5.9 registry), `INDEX.md` lists its parts and `INDEX.part<N>.md` hold the toolset names and counts without descriptions. |
-| `mcp_reference/toolsets/<toolset>.md` | The toolset's full description, how to call it, any Known quirks for its tools, and every tool's signature and one-line description. A toolset too big for one file is split into `.part<N>.md` files, and `<toolset>.md` then lists the parts. |
-| `mcp_reference/toolsets/_top-level.md` | The server's top-level tools (from `tools/list`, without the four meta-tools), written like a toolset file, with a header explaining how to call tools that have no toolset. Split into parts like any toolset. Only written when the server has such tools; the index lists it under "Top-level tools (no toolset)". |
-| `mcp_reference/STRUCTS.md` | UEFN projects only: the fields of every struct parameter (a JSON object such as a search filter), so agents need not fetch its schema. Over the budget, it lists which `STRUCTS.part<N>.md` holds which structs, in alphabetical order. |
-| `mcp_reference/ENUMS.md` | Valid values for every enum parameter. When they do not fit the budget (they do not on the current 5.9 registry), `ENUMS.md` lists which `ENUMS.part<N>.md` holds each enum, and the parts are kept about the same size, so an agent reads the list plus one part. |
-| `mcp_reference/RULES.md` | The full agent rules, read once per session before Unreal work. |
-| `mcp_reference/_raw/<toolset>.json` | Raw `describe_toolsets` responses with schemas, plus `_top-level.json` for the top-level tools (only with `-KeepDump`). |
-| Pointer block in each rules file | About 600 characters (about 700 to 800 for UEFN, with the content root) telling the agent to read `RULES.md` first, plus the rules that matter even if it does not. |
-
-Each run deletes the previous `toolsets/*.md`, `INDEX.part*.md`, `ENUMS.part*.md`, `STRUCTS.md` and `STRUCTS.part*.md` files first, so nothing stale is left behind. Do not keep your own files in `toolsets/`.
-
-With `-KeepDump`, a run also deletes the `_raw` files of toolsets the server no longer lists, so a rebuild from the dump cannot bring them back, and reports them as stale dumps. Any other `.json` file in `_raw` is deleted too, so do not keep your own files there. It keeps, and reports as kept, the earlier dump of a toolset that is listed but could not be read this run (it had no tools, or `describe_toolsets` failed for it; no tools is often temporary, see Keeping it current), and of the top-level tools when `tools/list` fails.
+---
 
 ## Options
 
-| Option | Meaning |
+| Python | PowerShell | Meaning |
+|---|---|---|
+| `--project DIR` | `-Project DIR` | Project root. Reference goes to `<project>/mcp_reference`, rules to `<project>`. |
+| `--url URL` | `-Url URL` | MCP endpoint. Default `http://127.0.0.1:8000/mcp` |
+| `--out DIR` | `-Out DIR` | Put the reference somewhere else |
+| `--budget N` | `-Budget N` | Max characters per file. Default 5000 |
+| `--clients LIST` | `-Clients LIST` | Which rules files to write, `all`, or `auto`. Default `auto` |
+| `--keep-dump` | `-KeepDump` | Also save the raw schemas under `_raw/` |
+| `--from-dump DIR` | `-FromDump DIR` | Rebuild from a saved dump, editor closed |
+| `--no-rules` | `-NoRules` | Skip rules files |
+| `--mode MODE` | `-Mode MODE` | Which rules to write: `uefn`, `unreal`, or `auto` (UEFN when the project root holds a `.uefnproject` file). Default `auto` |
+| `--python-approved` | `-PythonApproved` | UEFN only: tell agents they may use `execute_python` without asking first |
+| `--timeout N` | `-TimeoutSec N` | Per-request timeout in seconds. Default 180 |
+| `--quiet` | `-Quiet` | Less output |
+
+The two scripts are interchangeable: given the same registry they write
+byte-identical files (UTF-8 without a BOM, LF line endings, the same ordering)
+on Python and on Windows PowerShell 5.1 or PowerShell 7.
+
+### Supported clients
+
+| Name | File written |
 |---|---|
-| `-Project DIR` | Project root. The reference goes to `<project>/mcp_reference`, and the pointer into the project's rules files. |
-| `-Url URL` | MCP endpoint. Default `http://127.0.0.1:8000/mcp`. |
-| `-Out DIR` | Write the reference somewhere else. Without `-Project`, no pointer is written. |
-| `-Budget N` | Maximum characters per generated file; see Budget below. Default 5000. |
-| `-Clients LIST` | Which rules files get the pointer: any of `Cline`, `Claude`, `Agents`, `Cursor`, `Copilot`, `Windsurf` (comma-separated, such as `Claude,Agents`), or `All`, or `Auto` (the default). |
-| `-KeepDump` | Also save the raw responses under `_raw/`, and remove the dumps of toolsets the server no longer lists (see What it writes). Ignored with `-FromDump`. |
-| `-FromDump DIR` | Rebuild from a saved `_raw` folder, with no editor needed. |
-| `-NoRules` | Do not touch rules files. `RULES.md` is still written. |
-| `-PythonApproved` | The project has approved chaining multi-step work in the unsandboxed `execute_python` without asking each time. The pointer and `RULES.md` then tell the agent to chain in `execute_python`; without the switch they tell it to ask the user first. |
-| `-Mode MODE` | Which rules to write: `UEFN`, `Unreal` or `Auto` (the default: UEFN when the project root holds a `.uefnproject` file, otherwise Unreal, and Unreal without `-Project`). |
-| `-TimeoutSec N` | Per-request timeout in seconds. Default 180. |
-| `-Quiet` | Less output. |
+| `cline` | `.clinerules` |
+| `claude` | `CLAUDE.md` |
+| `agents` | `AGENTS.md` |
+| `cursor` | `.cursor/rules/unreal-mcp.mdc` |
+| `copilot` | `.github/copilot-instructions.md` |
+| `windsurf` | `.windsurfrules` |
 
-With `-Clients Auto`, the script updates whichever supported rules files already exist in the project (`.clinerules`, `CLAUDE.md`, `AGENTS.md`, `.cursor/rules/unreal-mcp.mdc`, `.github/copilot-instructions.md`, `.windsurfrules`). It also creates `.cursor/rules/unreal-mcp.mdc` if a `.cursor` folder exists, even if the file itself does not exist yet. If there are none, it writes `CLAUDE.md` and `AGENTS.md`.
+With the default `auto`, the script updates whichever of these files already
+exist in the project (and Cursor's if a `.cursor` folder exists). If there are
+none, it writes `CLAUDE.md` and `AGENTS.md`. Name clients explicitly, or pass
+`all`, to write others.
 
-`RULES.md` uses paths relative to the project root, so the agent can follow them from there. When there is no such path (no `-Project`, or an `-Out` on another drive), it uses absolute paths.
+### Your own content in rules files is kept
 
-### Rebuilding without the editor
+The generated rules sit between two markers:
 
-```powershell
-& "<path to the generator>\Generate-MCPReference.ps1" -Project . -FromDump .\mcp_reference\_raw
 ```
-
-Pass `-PythonApproved` again if the project uses it: a rebuild without it writes the "ask first" wording back. Each dump file must keep its name (`<toolset name>.json`, and `_top-level.json` for the top-level tools), because the toolset is looked up by that name. Dumps saved by the 5.8 generator still load.
-
-## The pointer block and your own text
-
-The pointer sits between two markers:
-
-```text
 <!-- BEGIN unreal-mcp-reference (generated; edits inside this block are overwritten) -->
 ...
 <!-- END unreal-mcp-reference -->
 ```
 
-- **Markers present:** only the text between them is replaced; everything else in the file is kept.
-- **No markers:** the block is appended to the end of the file.
-- **An unmarked `# Unreal MCP usage rules` section** from an old run of the 5.8 generator: that section (up to the next top-level `#` heading) is replaced. The original file is saved first as `<name>.backup`, or `<name>.backup-<timestamp>` if that exists; backups are never overwritten.
-- **Cursor:** an `.mdc` file without front matter gets `alwaysApply: true` front matter so Cursor loads it automatically. A file that already starts with front matter keeps its own, so check that it says `alwaysApply: true`.
+On each run only the text between the markers is replaced. Put your own
+project notes, and any extra quirks you discover, outside them. If a file has
+no markers, the block is appended to the end.
+
+Files written by older versions of the script have the rules without markers.
+The script recognises them by the `# Unreal MCP usage rules` heading and
+replaces that section (up to the next top-level `#` heading) with the marked
+block. As that section may contain your own edits, the original file is saved
+first to `<name>.backup`, or `<name>.backup-<timestamp>` if a backup already
+exists. Backups are never overwritten.
+
+The Cursor rule gets `alwaysApply: true` front matter so Cursor loads it
+automatically.
+
+Using something else? Write the rules for any client and copy the text into
+whatever your tool reads. The content is client-agnostic.
+
+---
 
 ## UEFN projects
 
-From UEFN 44.0 the UEFN MCP server has the same meta-tools as UE 5.9, so this script serves UEFN projects too. When the project root holds a `.uefnproject` file (or with `-Mode UEFN`), it writes rules for UEFN instead of the UE 5.9 ones. The UEFN rules:
+These rules are for UEFN before 44.0; from 44.0 use the parent folder's script.
+When the project root holds a `.uefnproject` file, the script writes rules for
+UEFN instead of the UE 5.8 ones (`--mode` / `-Mode` overrides the choice). The
+UEFN rules:
 
-- give the project's real content root. A UEFN project's assets live under its content plugin, `/<plugin name>/` (the name is usually a GUID), not `/Game`, and the script reads that name from the `.uplugin` file in the project root. If there is not exactly one, the rules show the placeholder `/<project plugin name>/` and the run says so: leave just the project's own `.uplugin` file in the root and run the script again.
-- warn against creating assets under `/Game`, and say how to validate after pointing anything at Fortnite content there, as only content exposed to creators may be used: `ValidateAssets` on an asset, and each actor's package for placed actors and devices, which `ValidateAssets` on the level does not check.
-- use UEFN 44.0's tool names, list the toolsets renamed or removed in 44.0 (such as `VerseToolset.VerseToolset`, now `SolarisEditor.VerseSourceEditorSubsystem`), and carry UEFN quirks in the toolset files (`$UefnToolsetQuirks`) instead of the UE 5.9 ones.
-- say that `execute_python` is the only way to chain calls, and that nothing checks what it changes against publishing rules, so agents validate what it changed. `-PythonApproved` works as for Unreal projects.
+- give the project's real content root. A UEFN project's assets live under
+  its content plugin, `/<plugin name>/` (the name is usually a GUID), not
+  `/Game`, and the script reads that name from the `.uplugin` file in the
+  project root. If there is not exactly one, the rules show the placeholder
+  `/<project plugin name>/`: leave just the project's own `.uplugin` file in
+  the root and run the script again, or note the real root in your own text
+  outside the generated block, which the next run would overwrite.
+- warn that Fortnite content under `/Game` may be used only if it is exposed
+  to creators, and say to run `ValidateAssets` after pointing anything at it.
+- use UEFN's tool names in the examples and known quirks, such as
+  `EditorToolset.ObjectToolset` `SetProperties` and
+  `EditorToolset.AssetToolset` `SaveAsset`.
+- recommend `execute_tool_script` for chaining calls in a sandbox, and say how
+  agents may use the unsandboxed `execute_python`: only after asking the user,
+  or freely with `--python-approved` / `-PythonApproved`. Either way they are
+  told to validate what it changed, as nothing checks it against publishing
+  rules. Turn approval on only for a project, or a team, that has agreed to it.
 
-A UEFN reference also has `STRUCTS.md` with the fields of every struct parameter, and its toolset files point to it. An Unreal reference does not, so its output stays as it was: there the rules send structs to `describe_tools`.
+Both kinds of rules tell the agent to call `ListSkills` first when the server
+has an agent skills toolset, and to read and follow any skill that fits the
+task.
 
-Both kinds of rules tell the agent to call `ToolsetRegistry.AgentSkillToolset` `ListSkills` when it starts work in the editor, and to read and follow any skill that fits the task. That paragraph is written only when the registry has that toolset.
+---
 
-For UEFN before 44.0, whose server still has `describe_toolset`, use the scripts in `UE5.8 and UEFN`.
+## Choosing a budget
 
-## Maintaining the script
+`--budget` is the character ceiling for each generated file. The default of
+5000 is deliberately conservative and works with every client tested.
 
-### How agents use the output
+If your assistant still seems to be missing tools, lower it. The script simply
+splits large toolsets, the index and `STRUCTS.md` into more parts. On a UEFN
+43.11 registry (63 toolsets, 858 tools):
 
-This is a summary; `$RulesTemplate` (`$UefnRulesTemplate` for UEFN) in the script is authoritative. The pointer is loaded in every session. When Unreal work starts, the agent reads `RULES.md`, which tells it to:
+| Budget | Files produced |
+|---|---|
+| 5000 | 88 |
+| 3000 | 142 |
+| 1500 | 253 |
 
-1. Find the toolset in the index.
-2. Read the toolset's file for exact tool names and signatures.
-3. Look up any capitalised parameter type outside `ref<...>` in `ENUMS.md`, which gives its values or names the part file that holds them. If it is not listed, it is a struct (in a UEFN reference, its fields are in `STRUCTS.md`, with shortened descriptions).
-4. Make **one** `describe_tools` call covering every tool that has a struct parameter (in a UEFN reference, only a struct that `STRUCTS.md` does not list, or lists with no fields), an untyped parameter (`object`, `[object]`, `any`), a description ending in `...` (in a UEFN reference, including a struct field's description in `STRUCTS.md`), or a `string` parameter whose format is not stated.
-5. Call each tool with `call_tool`, passing the full toolset name and the short tool name.
-6. Call a top-level tool (from `toolsets/_top-level.md`) by its name, directly or through `call_tool` with no toolset name. This step is only written when the server has top-level tools.
+The script warns you if any file ends up over budget.
 
-The rules also forbid `describe_toolsets` and `list_toolsets`, and require the user's approval before `execute_python` unless the reference was generated with `-PythonApproved`. Quirks that belong to one toolset are written into that toolset's file under **Known quirks** (for a split toolset, into its unsuffixed file, which lists the parts), so an agent reads them only when it uses that toolset; each part of a split toolset names that file. `RULES.md` keeps only the general ones. The signature notation is explained under **Reading signatures** in `RULES.md`.
+---
 
-### Changing the rules
+## Examples
 
-Agent instructions are written in seven main places in the script:
+```bash
+# Non-default port
+python generate_mcp_reference.py --project "D:/Unreal/MyGame" \
+    --url http://127.0.0.1:9000/mcp
 
-- `$PointerTemplate` is the block written into rules files. It is loaded in every session, so keep it short and put only rules there that must hold even when `RULES.md` is not read.
-- `$RulesTemplate` becomes `mcp_reference/RULES.md`. Put general rules here, and quirks that apply across toolsets under **Known quirks**.
-- `$ToolsetQuirks` maps a full toolset name to quirks written into that toolset's file. Put a quirk here when it is about one toolset's tools; mark one recorded on 5.8 but not re-confirmed on 5.9 with "(5.8)". A key that matches no toolset is reported at the end of the run, so a renamed toolset is noticed. Quirks for top-level tools go under the key `_top-level`.
-- `$PythonText` holds the two wordings about `execute_python` (with and without `-PythonApproved`) that replace `{python-pointer}` and `{python-rules}` in the templates above.
-- `$TopLevelRules` is step 6 of `RULES.md`, about top-level tools; it replaces `{top-level-rules}` only when the server has such tools. `$TopLevelDescription` is the description shown for them in the index and their file.
-- The index header, in `Write-Index`.
-- The toolset-file header, built in the main generation loop (`$header`, and `$ptrHead` for a split toolset's pointer file), with its own wording for the top-level tools' files.
+# Only Cline, tighter budget
+python generate_mcp_reference.py --project "D:/Unreal/MyGame" \
+    --clients cline --budget 4000
 
-UEFN projects have their own copies of the first four: `$UefnPointerTemplate`, `$UefnRulesTemplate` (which also replaces `{content}` with the content root), `$UefnToolsetQuirks` (mark a quirk seen before UEFN 44.0 but not re-confirmed on 44.0 with "(before 44.0)") and `$UefnPythonText`. `$SkillsRules`, the `ListSkills` paragraph, replaces `{skills-rules}` in both rules templates when the registry has the agent skills toolset.
-
-A few short lines also live elsewhere: the `ENUMS.md` and `STRUCTS.md` headers and the "split across N files" text in split index, enum and toolset files.
-
-Keep all of these consistent, then re-run the script. Never edit `RULES.md`, the generated files or the text inside the markers by hand: the next run overwrites them.
-
-Record Unreal MCP behaviour confirmed on 5.9 in `$ToolsetQuirks` (or in `$RulesTemplate` when it applies across toolsets) and re-run the script in each 5.9 project that uses it; record UEFN behaviour the same way in `$UefnToolsetQuirks` or `$UefnRulesTemplate`. Do not copy it into general notes about the stable engine: 5.9 is still a Preview engine, and its behaviour may not hold in the stable release. UEFN's behaviour can likewise change with any Fortnite update, so re-check a UEFN quirk after one. Caveats that apply to one project only go in that project's rules file (such as `CLAUDE.md`), outside the generated block.
-
-### Budget
-
-`-Budget` caps the size of each generated file; large toolsets, the index and the enum list are split into more parts. Four kinds of file can still exceed it:
-
-- `RULES.md` is a fixed template read once per session, so it is not checked. To make it smaller, shorten `$RulesTemplate`.
-- An enum too long to share a part gets a part of its own; it is never cut, so if that part, with its short header, still exceeds the budget it stays over and the script warns.
-- A toolset whose own description fills most of the budget, or that has a single very long tool line, is never cut, so its file can stay over and the script warns.
-- A toolset that fits one file without its `$ToolsetQuirks` stays one file even if its quirks take it over, because one slightly larger file is cheaper for the agent than a pointer plus parts. The script lists these files separately instead of warning (on the registry as of 2026-11-16, only `EditorToolset.MaterialToolset`, at about 5,100 characters). A split toolset's unsuffixed file, which lists the parts and holds the quirks, is never split either.
-
-Budgets below about 1,000 are not useful: parts are never packed smaller than 800 characters, so some can end up slightly over.
-
-### Differences from the 5.8 generator
-
-- Uses `describe_toolsets` with `include_schemas=true` (see What changed in the 5.9 server), and reports each skipped entry, live or from a dump, with a short reason.
-- `-FromDump` reads 5.9 dumps and still accepts 5.8 ones.
-- Writes the full rules to `RULES.md` and only a pointer into rules files. The 5.8 generator puts its whole rules block, about 3,700 characters, into every session.
-- Rules rewritten for the 5.9 meta-tools (see How agents use the output).
-- Tool descriptions join the server's hard-wrapped lines, and any cut is marked `...`, so agents know when to fetch the full schema.
-- Arrays keep their element type (`[ENiagaraScriptUsage]`, `[FrameNumber]`, `[int]`), and enums used inside arrays are added to `ENUMS.md`.
-- Lists the server's top-level tools, which the 5.8 generator ignores, in `toolsets/_top-level.md`.
-- Warns about toolsets listed with no tools, and with `-KeepDump` removes the dumps of toolsets that are gone.
-- The index groups the toolsets into fourteen areas instead of the 5.8 generator's ten (plus a fifteenth for the top-level tools), adding areas such as audio, testing and capture, and project and plugins. The same table serves UE 5.9 and UEFN: the Verse and Fortnite groups and the prefixes added for UEFN 44.0 matched no toolset in the UE 5.9 registries checked. A part of a split index that starts inside a group repeats that group's heading, marked "(continued)". The groups and their name prefixes are in `$IndexGroups` near the top of the script (see Keeping it current).
-- The output no longer matches the 5.8 generator's, from either its PowerShell or its Python script, byte for byte.
-
-### Known limitations
-
-- Tool descriptions are one line, and in an Unreal reference structs are not expanded, so agents still need `describe_tools` for those; the rules say when.
-- All top-level tools share one file, whichever plugin registered them: `tools/list` does not say which plugin a tool comes from.
-- Toolset names are parsed from `list_toolsets` lines of the form `- Name: description`. A toolset description with such a list item inside it (Dataflow's and Deformer Graph's do: `- Graph: ...`, `- Node: ...`, `- Pin: ...`) adds a false candidate, which `describe_toolsets` rejects and the run reports as skipped. It does no harm.
-- The rules still send the agent to the enum list for tools it will describe anyway, whose schemas already carry the enum values. Skipping that lookup would save about 4,600 characters on the example task below.
-
-## Is it worth it on 5.9?
-
-On 5.8 the reference fixed a correctness problem: one `describe_toolset` response could reach about 278,000 characters, and clients that cut large results left agents guessing. On 5.9 that problem has mostly gone for agents: without schemas, a `describe_toolsets` response averages about 5,200 characters per toolset. (Only the generator fetches the much larger schemas.) The reference now saves tokens rather than preventing errors.
-
-The figures below count the characters an agent reads for a "create a material and set its properties" task on the 5.9 server. The task uses six tools in three toolsets: `CreateMaterial`, `AddExpression`, `ConnectToOutput` and `Recompile` in `EditorToolset.MaterialToolset`; `SetProperties` in `EditorToolset.ObjectToolset`; `SaveAsset` in `EditorToolset.AssetToolset`. The reference route's rules send all but `AddExpression` to one `describe_tools` call.
-
-| Route | First task in a session | A later task of the same size |
-|---|---|---|
-| Live discovery only | 57,024 | 21,995 |
-| This reference | 31,978 | 16,806 |
-
-That is about 44% less reading on the first task and 24% less on later ones. Later tasks read a little more than before the quirks moved into the toolset files, because the material and asset toolset files now carry their quirks; in exchange, `RULES.md` dropped from 8,397 to 4,370 characters. On top of that, the reference's pointer is loaded in every session, Unreal work or not: 602 characters, or 666 with `-PythonApproved`. The first-task saving (25,046 characters) covers that cost about 42 times over, so the reference pays off if at least one session in about 42 does Unreal work (38 with `-PythonApproved`).
-
-All figures were measured on 2026-11-16: the reference files from the generated output, and the server responses (`list_toolsets` 35,029, `describe_toolsets` for the three toolsets 14,239, `describe_tools` 7,756 for six tools or 6,330 for five) from the live editor. The [comparison of the 5.8, 5.9 and UEFN registries](https://claude.ai/artifact/P2AJTy3mwWhyiDM9ftnWBD#h-ref) gives a fuller breakdown of these figures.
-
-On UEFN 44.0 (measured on 2026-12-06, live editor and generated reference), the same task reads 62,979 characters by live discovery and 34,157 with the reference on the first task, and 21,995 and 15,688 on each later one. The three toolsets and their tool schemas are the same size as on 5.9; `list_toolsets` is larger (40,984), and `RULES.md` (6,493) and the pointer (796 with the content root and `-PythonApproved`) are longer. The reference pays off if one session in about 36 does UEFN work.
-
-To re-measure the server side after a Preview update, run this with the editor open and its MCP server running (add `-Url` for a non-default endpoint):
-
-```powershell
-& "<path to the generator>\Measuring Tool\Measure-McpRoutes.ps1"
+# Keep raw schemas, then rebuild later with the editor shut
+python generate_mcp_reference.py --project "D:/Unreal/MyGame" --keep-dump
+python generate_mcp_reference.py --project "D:/Unreal/MyGame" \
+    --from-dump "D:/Unreal/MyGame/mcp_reference/_raw"
 ```
 
-It connects the same way as the generator, sends the calls an agent would make, and prints the size of each of the four responses above, labelled by call (the two `describe_tools` lines also name their route). It only reads, so it changes nothing in the editor or the project. The reference side is the character count of the files the agent reads in the generated `mcp_reference/`: `RULES.md`, the index, `ENUMS.md` and the part file it points to, and the three toolset files.
+---
+
+## Checking it worked
+
+Start a new session and ask for something simple, for example:
+
+> Create a new material named M_Test with base color red.
+
+Watch for:
+
+- **Good:** it reads `mcp_reference/INDEX.md`, then the material toolset file,
+  then makes its calls
+- **Bad:** it starts with `describe_toolset` or `list_toolsets`, or starts
+  guessing tool names
+
+If it goes wrong, check that the rules file is at the project root, that the
+`mcp_reference` folder sits beside it and is not nested inside itself, and that
+you started a genuinely new session.
+
+---
+
+## Keeping it current
+
+This is a snapshot of your registry. It goes stale when the plugin or engine
+changes. Re-run the script after any engine or plugin upgrade; it takes a
+minute or two.
+
+Each run deletes the previous `toolsets/*.md`, `INDEX.part*.md` and
+`STRUCTS.part*.md` files before writing, so a toolset that was removed or now
+splits into fewer parts leaves nothing stale behind. The summary lists any
+files that were removed and not recreated. Do not keep your own files in
+`toolsets/`.
+
+---
+
+## A note on what is left out
+
+The generated files carry everything needed to *choose and call* a tool: names,
+parameters, types, optionality, defaults, enum values and the fields of struct
+parameters.
+
+They deliberately omit the full JSON Schema envelope and all output schemas.
+That material is the bulk of what makes `describe_toolset` unusable: 43% of
+its payload is input schemas and 18% output schemas, mostly the same `refPath`
+object definition repeated over and over (29 times in the material toolset
+alone).
+
+If a call is malformed, the server's error response returns the complete input
+schema for that tool. So a single wrong call recovers full detail on demand,
+which is far cheaper than paying tens of thousands of characters on every task.
+For an output schema, the rules allow `describe_toolset` when the toolset's file
+gives its size as 20k characters or less. Each toolset file states that size.
+
+---
 
 ## Tests
 
-The tests for this script need no editor. From the repository root, under Windows PowerShell 5.1 and PowerShell 7:
+From this folder:
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tests\Test-GenerateMCPReference.ps1
-pwsh -NoProfile -File tests\Test-GenerateMCPReference.ps1
+```bash
+python -m unittest discover -s tests
 ```
 
-They run the script with `-FromDump` on a small UEFN 44.0 registry in `tests/fixtures/uefn44-dump`, into temporary project folders, and check the UEFN rules (content root, no `/Game` paths, 44.0 tool names, `STRUCTS.md`, toolset quirks, `-PythonApproved`, a missing or doubled `.uplugin`, an awkward folder name) and that a project without a `.uefnproject` still gets the UE 5.9 rules. The exit code is the number of failed checks. `-Script <path>` tests another copy of the generator.
+The tests use a small made-up registry in `tests/fixtures/dump`. They include
+parity checks that run both scripts on it and require byte-identical output,
+under each of Windows PowerShell 5.1 and PowerShell 7 that is installed; they
+are skipped when neither is.
 
-## Licence
+---
 
-Released under the MIT License: see [LICENSE](LICENSE).
+## This is a workaround
+
+Worth being clear: the underlying issue is that the server has no compact
+discovery path. The durable fix would be server-side: a
+`list_tools(toolset_name)` returning names and signatures only, and a
+`describe_tool(toolset_name, tool_name)` for a single schema. The material
+toolset would then need about 1,000 characters instead of 26,000, and none of
+this would be necessary.
+
+Until that exists, this closes the gap.
