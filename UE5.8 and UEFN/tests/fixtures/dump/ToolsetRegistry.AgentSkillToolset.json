@@ -1,4 +1,0 @@
-{"name": "ToolsetRegistry.AgentSkillToolset", "version": "1.0", "description": "Manages agent skills.", "tools": [
- {"name": "ToolsetRegistry.AgentSkillToolset.CreateSkill", "description": "Creates a skill.", "inputSchema": {"type": "object", "properties": {"assetName": {"type": "string"}, "details": {"title": "AgentSkillDetails", "type": "object", "properties": {"instructions": {"type": "string", "description": "How to use the skill.", "default": ""}, "colour": {"title": "LinearColor", "type": "object", "properties": {"r": {"type": "number"}, "g": {"type": "number"}}, "required": ["r", "g"]}}}}, "required": ["assetName", "details"]}},
- {"name": "ToolsetRegistry.AgentSkillToolset.ListSkills", "description": "Lists the skills.", "inputSchema": {"type": "object", "properties": {}}}
-]}
