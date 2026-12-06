@@ -1,0 +1,100 @@
+{
+ "toolsets": {
+  "EntityEditor.SceneGraphEditorSubsystem": {
+   "name": "EntityEditor.SceneGraphEditorSubsystem",
+   "version": "1.0",
+   "description": "Editor subsystem that inspects and edits the Verse Scene Graph, both placed in the editor world and inside prefab assets.\n\nEvery tool takes handles. They come from ListEntities or DescribeWorld with MaxEntities 0 for what is placed in the level,\nfrom ListPrefabs and GetPrefab for prefab assets, and from the class lists for what can be created.\n\nA result that can miss part of its scope lists what it could not inspect in CoverageGaps; what a cap dropped shows in its counts.\n\nGiven entities from a prefab asset's contents, the entity tools edit the prefab rather than a placed hierarchy.\nThose edits reach placed instances only once ApplyPrefabEdits recompiles the prefab.\n\nTo show a mesh, attach the component class Verse generates for that mesh asset, not the bare mesh_component, which has no mesh.\nThat class is named after the asset (e.g. SM_Chair), so ListComponentClasses finds it by the asset's name.",
+   "tools": [
+    {
+     "description": "List Verse entities in the current editor scene, optionally scoped and filtered.",
+     "name": "EntityEditor.SceneGraphEditorSubsystem.ListEntities",
+     "inputSchema": {
+      "type": "object",
+      "properties": {
+       "rootEntity": {
+        "type": "object",
+        "title": "/Script/Entity.BaseEntity",
+        "properties": {
+         "refPath": {
+          "type": "string",
+          "description": "The reference stored as a soft path string."
+         }
+        },
+        "required": [
+         "refPath"
+        ],
+        "description": "An entity to list under; omit to list from the root of every loaded level. A prefab's contents are only reachable by passing its root entity here.",
+        "default": null
+       },
+       "nameFilter": {
+        "type": "string",
+        "description": "Case-insensitive substring matched against each entity's friendly name; empty matches all.",
+        "default": ""
+       },
+       "instanceOfPrefabFilter": {
+        "type": "object",
+        "title": "/Script/Entity.EntityPrefab",
+        "properties": {
+         "refPath": {
+          "type": "string",
+          "description": "The reference stored as a soft path string."
+         }
+        },
+        "required": [
+         "refPath"
+        ],
+        "description": "Only the root entities of placed instances of this exact prefab; an instance of a prefab derived from it does not match. Omit to list every entity.",
+        "default": null
+       },
+       "bRecursive": {
+        "type": "boolean",
+        "description": "Whole subtree when true, placements nested inside other prefab instances included. Immediate children when false.",
+        "default": true
+       },
+       "maxResults": {
+        "type": "integer",
+        "description": "Cap on the number returned. Negative is unlimited; zero returns nothing but still counts.",
+        "default": 1000
+       }
+      },
+      "additionalProperties": false
+     },
+     "annotations": {
+      "accessMode": "read"
+     }
+    },
+    {
+     "description": "List the components attached to a Verse entity.",
+     "name": "EntityEditor.SceneGraphEditorSubsystem.GetComponents",
+     "inputSchema": {
+      "type": "object",
+      "properties": {
+       "entity": {
+        "type": "object",
+        "title": "/Script/Entity.BaseEntity",
+        "properties": {
+         "refPath": {
+          "type": "string",
+          "description": "The reference stored as a soft path string."
+         }
+        },
+        "required": [
+         "refPath"
+        ],
+        "description": "The target entity."
+       }
+      },
+      "required": [
+       "entity"
+      ],
+      "additionalProperties": false
+     },
+     "annotations": {
+      "accessMode": "read"
+     }
+    }
+   ]
+  }
+ },
+ "errors": {}
+}

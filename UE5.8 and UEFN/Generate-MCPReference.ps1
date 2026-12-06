@@ -16,7 +16,8 @@
     This script converts the whole registry into small markdown files that
     always fit (one per toolset, an index, and lists of the enum and struct
     types that parameters use), plus a rules file telling your AI client to use
-    them. A UEFN project gets rules written for UEFN.
+    them. A UEFN project gets rules written for UEFN before 44.0 (from 44.0,
+    use the 5.9 generator in the parent folder).
 
     It is a port of generate_mcp_reference.py and produces byte-identical
     output: UTF-8 without a BOM, LF line endings, the same ordering.
@@ -609,7 +610,8 @@ These have caught people out. They may not all apply to your engine version.
 $UefnRulesTemplate = @'
 # Unreal MCP usage rules
 
-This is a UEFN project, so these rules are written for UEFN's MCP server.
+This is a UEFN project, so these rules are written for UEFN's MCP server
+before UEFN 44.0.
 
 ## Finding tools - do this first
 
@@ -666,9 +668,12 @@ AddExpression(materialOrFunction: ref<Object>, expressionClass: ref<Object>, x?:
   success, but the asset lands in Fortnite's own content and is never saved
   to the project.
 - Some Fortnite assets are under `/Game`, but only content Fortnite exposes
-  to creators may be used. After pointing an asset or device at `/Game`
-  content, run `EditorToolset.AssetToolset` `ValidateAssets`: unexposed content
-  fails validation, which blocks publishing.
+  to creators may be used, or validation fails, which blocks publishing.
+  After pointing an asset at `/Game` content, run `EditorToolset.AssetToolset`
+  `ValidateAssets` on it. A placed actor or device is a package of its own,
+  which `ValidateAssets` on the level does not check: validate each actor's
+  package with `EditorValidatorSubsystem` `validate_assets_with_settings` in
+  `execute_python`, as a launch does.
 
 ## If you get stuck
 
@@ -715,16 +720,16 @@ These were seen on UEFN. They may not all apply to your UEFN version.
 $PythonAskText = @'
 - `editor_toolset.toolsets.python_scripting.PythonScriptingTools` `execute_python`
   runs unsandboxed Python with full editor access, and nothing checks what it
-  changes against publishing rules. Ask the user before using it, and run
-  `ValidateAssets` on what it changed.
+  changes against publishing rules. Ask the user before using it, and
+  validate what it changed (see Asset paths).
 '@
 
 $PythonApprovedText = @'
 - `editor_toolset.toolsets.python_scripting.PythonScriptingTools` `execute_python`
   runs unsandboxed Python with full editor access, and nothing checks what it
   changes against publishing rules. It is approved for this project: use it
-  when a task needs something the tools cannot do, then run `ValidateAssets`
-  on what it changed.
+  when a task needs something the tools cannot do, then validate what it
+  changed (see Asset paths).
 '@
 
 # Shown in the UEFN rules when the project's plugin file cannot be found

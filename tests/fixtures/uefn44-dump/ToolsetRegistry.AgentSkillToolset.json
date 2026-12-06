@@ -1,0 +1,46 @@
+{
+ "toolsets": {
+  "ToolsetRegistry.AgentSkillToolset": {
+   "name": "ToolsetRegistry.AgentSkillToolset",
+   "version": "1.0",
+   "description": "Provides tools for listing, reading, and creating/updating skills.",
+   "tools": [
+    {
+     "description": "Gets a summary of all AgentSkills in the project.",
+     "name": "ToolsetRegistry.AgentSkillToolset.ListSkills",
+     "inputSchema": {
+      "type": "object",
+      "additionalProperties": false
+     },
+     "annotations": {
+      "accessMode": "read"
+     }
+    },
+    {
+     "description": "Returns detailed information about a specific set of AgentSkills.",
+     "name": "ToolsetRegistry.AgentSkillToolset.GetSkills",
+     "inputSchema": {
+      "type": "object",
+      "properties": {
+       "skillPaths": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "A list of paths to the AgentSkills to retrieve."
+       }
+      },
+      "required": [
+       "skillPaths"
+      ],
+      "additionalProperties": false
+     },
+     "annotations": {
+      "accessMode": "read"
+     }
+    }
+   ]
+  }
+ },
+ "errors": {}
+}

@@ -1,6 +1,6 @@
 # Unreal MCP Reference Generator
 
-> **UE 5.8 and UEFN only.** This is the generator for projects still on UE 5.8 and for UEFN projects. For UE 5.9 projects use `Generate-MCPReference.ps1` in the parent folder (see its `README.md`). Run the commands below from this `UE5.8 and UEFN` folder or by full path; from the parent folder, `.\Generate-MCPReference.ps1` runs the 5.9 script. For how the UEFN server differs from UE 5.8 and 5.9, and why UEFN needs this generator, see [Where UEFN fits](https://claude.ai/artifact/P2AJTy3mwWhyiDM9ftnWBD#h-uefn).
+> **UE 5.8 and UEFN before 44.0 only.** This is the generator for projects still on UE 5.8 and for UEFN projects before UEFN 44.0, whose MCP server still has `describe_toolset`. For UE 5.9 projects, and for UEFN 44.0 and later (its server has the 5.9 meta-tools, so these scripts fail on it), use `Generate-MCPReference.ps1` in the parent folder (see its `README.md`), which writes UEFN rules for 44.0. Run the commands below from this `UE5.8 and UEFN` folder or by full path; from the parent folder, `.\Generate-MCPReference.ps1` runs the 5.9 script. For how UEFN's server before 44.0 differed from UE 5.8 and 5.9, see [Where UEFN fits](https://claude.ai/artifact/P2AJTy3mwWhyiDM9ftnWBD#h-uefn).
 
 Makes the Unreal MCP server's tools discoverable by AI coding assistants that
 would otherwise only see part of them.
@@ -52,7 +52,8 @@ session. It worked, but it is not a plan.
 6. Writes a rules file for your AI client telling it to read those files first,
    and to call `describe_toolset` only for an exact schema, when the toolset's
    file gives its `describe_toolset` size as 20k characters or less. A UEFN
-   project gets rules written for UEFN (see [UEFN projects](#uefn-projects)).
+   project before 44.0 gets rules written for UEFN (see
+   [UEFN projects](#uefn-projects)).
 
 Every generated file is kept under a size budget you control, so nothing gets
 truncated. The exceptions are items that are never cut: a toolset's own
@@ -64,6 +65,7 @@ longer than the budget stays over, and the script warns you.
 ## Requirements
 
 - Unreal Engine with the **ModelContextProtocol** plugin enabled, or UEFN
+  before 44.0
 - The editor **running**, with the server started
 - Either **Python 3.8+** (any OS) or **Windows PowerShell 5.1+** (pick one;
   no packages to install)
@@ -173,6 +175,7 @@ whatever your tool reads. The content is client-agnostic.
 
 ## UEFN projects
 
+These rules are for UEFN before 44.0; from 44.0 use the parent folder's script.
 When the project root holds a `.uefnproject` file, the script writes rules for
 UEFN instead of the UE 5.8 ones (`--mode` / `-Mode` overrides the choice). The
 UEFN rules:

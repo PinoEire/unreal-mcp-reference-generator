@@ -1,0 +1,68 @@
+{
+ "toolsets": {
+  "editor_toolset.toolsets.python_scripting.PythonScriptingTools": {
+   "name": "editor_toolset.toolsets.python_scripting.PythonScriptingTools",
+   "version": "1.0",
+   "description": "Executes arbitrary, unsandboxed Python in the editor with full access to the\n    `unreal` module, and looks up that module's API.\n\n    Use this to call tools from a script with call_tool, chaining dependent calls and\n    reducing large results before they return, and to reach the unreal API where no\n    tool exposes the needed functionality or option, or when the user asks for a\n    custom Python script.",
+   "tools": [
+    {
+     "description": "Runs a Python script in the editor's interpreter on the game thread.\n\nIMPORTANT: Call `read_me` once per conversation before using this tool,\nfor full usage instructions -- including how to compose other tools and\nyield control during long-running work. Look up each `unreal` API with\nsearch_symbols or get_symbol before calling it.",
+     "name": "editor_toolset.toolsets.python_scripting.PythonScriptingTools.execute_python",
+     "inputSchema": {
+      "type": "object",
+      "properties": {
+       "script": {
+        "title": "CodeBlock",
+        "description": "Code block whose content is the Python source to execute. May contain top-level `await`.",
+        "type": "object",
+        "properties": {
+         "content": {
+          "type": "string",
+          "description": "The source text of the code block.",
+          "default": ""
+         },
+         "language": {
+          "type": "string",
+          "title": "ECodeBlockLanguage",
+          "enum": [
+           "Unspecified",
+           "Cpp",
+           "Verse",
+           "Python",
+           "Markdown",
+           "HTML",
+           "CSS",
+           "JavaScript",
+           "TypeScript"
+          ],
+          "description": "The language the content is written in. Value display names: Cpp = \"C++\".",
+          "default": "Unspecified"
+         }
+        }
+       }
+      },
+      "required": [
+       "script"
+      ],
+      "additionalProperties": false
+     },
+     "annotations": {
+      "accessMode": "execute"
+     }
+    },
+    {
+     "description": "Usage instructions for execute_python. Call this once per conversation\nbefore using execute_python.\n\nExplains the execution environment (namespace, async/await, composing\nother tools) and, only when relevant, the spatial coordinate-conversion\nhelpers available in the current editor session.",
+     "name": "editor_toolset.toolsets.python_scripting.PythonScriptingTools.read_me",
+     "inputSchema": {
+      "type": "object",
+      "additionalProperties": false
+     },
+     "annotations": {
+      "accessMode": "read"
+     }
+    }
+   ]
+  }
+ },
+ "errors": {}
+}

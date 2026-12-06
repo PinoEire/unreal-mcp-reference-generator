@@ -1,0 +1,134 @@
+{
+ "toolsets": {
+  "EditorToolset.AssetToolset": {
+   "name": "EditorToolset.AssetToolset",
+   "version": "1.0",
+   "description": "Generic, type-agnostic operations on project assets: finding and loading them; managing the\nasset and folder lifecycle; inspecting class, tags, metadata, and dependencies; and running\ncontent validation.",
+   "tools": [
+    {
+     "description": "Validates the given assets and returns the errors and warnings found.",
+     "name": "EditorToolset.AssetToolset.ValidateAssets",
+     "inputSchema": {
+      "type": "object",
+      "properties": {
+       "assetPaths": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "The content paths of the assets to validate."
+       }
+      },
+      "required": [
+       "assetPaths"
+      ],
+      "additionalProperties": false
+     },
+     "annotations": {
+      "accessMode": "read"
+     }
+    },
+    {
+     "description": "Saves an asset to disk.",
+     "name": "EditorToolset.AssetToolset.SaveAsset",
+     "inputSchema": {
+      "type": "object",
+      "properties": {
+       "assetPath": {
+        "type": "string",
+        "description": "The path to the asset to save."
+       }
+      },
+      "required": [
+       "assetPath"
+      ],
+      "additionalProperties": false
+     },
+     "annotations": {
+      "accessMode": "write"
+     }
+    },
+    {
+     "description": "Searches the project for assets that match specific criteria. Only considers assets saved\nto disk; an asset that only exists in memory (e.g. newly created, not yet saved) is not\nfound.",
+     "name": "EditorToolset.AssetToolset.FindAssets",
+     "inputSchema": {
+      "type": "object",
+      "properties": {
+       "filter": {
+        "title": "AssetSearchFilter",
+        "description": "The search criteria. Defaults to searching the entire project with no filtering.",
+        "default": {
+         "folderPath": "",
+         "name": "",
+         "assetType": "None",
+         "bRecursive": true,
+         "tags": [],
+         "maxResults": 100
+        },
+        "type": "object",
+        "properties": {
+         "folderPath": {
+          "type": "string",
+          "description": "The folder to search within. Empty searches the entire project (/Game/ and all plugin\ncontent folders including project plugins and engine plugins).",
+          "default": ""
+         },
+         "name": {
+          "type": "string",
+          "description": "If set, only return assets whose name contains this string (case-insensitive).",
+          "default": ""
+         },
+         "assetType": {
+          "type": "object",
+          "title": "Class@/Script/CoreUObject.Object",
+          "properties": {
+           "refPath": {
+            "type": "string",
+            "description": "The reference stored as a soft path string."
+           }
+          },
+          "description": "If set, only return assets that are of this type.",
+          "default": null
+         },
+         "bRecursive": {
+          "type": "boolean",
+          "description": "Whether to search subfolders.",
+          "default": true
+         },
+         "tags": {
+          "type": "array",
+          "items": {
+           "title": "AssetTagFilter",
+           "type": "object",
+           "properties": {
+            "key": {
+             "type": "string",
+             "default": ""
+            },
+            "value": {
+             "type": "string",
+             "default": ""
+            }
+           }
+          },
+          "description": "If set, only return assets whose asset registry tags contain all specified key-value pairs\nwith exact value matches.",
+          "default": []
+         },
+         "maxResults": {
+          "type": "integer",
+          "description": "The maximum number of results to return, or 0 for no limit.",
+          "default": 100
+         }
+        }
+       }
+      },
+      "additionalProperties": false
+     },
+     "annotations": {
+      "accessMode": "read"
+     }
+    }
+   ]
+  }
+ },
+ "errors": {}
+}

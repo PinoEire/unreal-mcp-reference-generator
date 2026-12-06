@@ -1,0 +1,74 @@
+{
+ "toolsets": {
+  "SolarisEditor.VerseSourceEditorSubsystem": {
+   "name": "SolarisEditor.VerseSourceEditorSubsystem",
+   "version": "1.0",
+   "description": "Reads, searches, edits, and compiles the Verse source of the open Verse Project. File tools act on .verse files\naddressed by their virtual Verse path (e.g. `/<project>/Sub/Foo.verse`). That root is project-specific (it is not\n`/Game`), so pass `\"\"` to address the root itself, and build paths from the ones GetProjectInfo, ListFiles and\nSearchFiles return. The packages the project depends on are mounted read-only under the paths GetWorkspaceFolders lists.",
+   "tools": [
+    {
+     "description": "Search .verse files for a pattern.",
+     "name": "SolarisEditor.VerseSourceEditorSubsystem.SearchFiles",
+     "inputSchema": {
+      "type": "object",
+      "properties": {
+       "pattern": {
+        "type": "string",
+        "description": "Text to find, within a single line; a line break is rejected."
+       },
+       "bRegex": {
+        "type": "boolean",
+        "description": "Match Pattern as a regular expression, not a literal substring."
+       },
+       "bCaseSensitive": {
+        "type": "boolean",
+        "description": "Match letter case exactly."
+       },
+       "pathGlob": {
+        "type": "string",
+        "description": "Glob restricting which files are searched (\"\" = every .verse file ListFiles can reach). '*' and '?' match within a single path segment; a '**' segment matches across directories. A bare \"*\" will not match anything as there are no top-level files; lead with a '**' segment to match .verse files at any depth."
+       },
+       "maxResults": {
+        "description": "Maximum matches to return; unset means unlimited.",
+        "default": null,
+        "type": "integer"
+       }
+      },
+      "required": [
+       "pattern",
+       "bRegex",
+       "bCaseSensitive",
+       "pathGlob"
+      ],
+      "additionalProperties": false
+     },
+     "annotations": {
+      "accessMode": "read"
+     }
+    },
+    {
+     "description": "The diagnostics of the most recent Verse build, however it was started; empty before the first build.",
+     "name": "SolarisEditor.VerseSourceEditorSubsystem.GetLastBuildDiagnostics",
+     "inputSchema": {
+      "type": "object",
+      "additionalProperties": false
+     },
+     "annotations": {
+      "accessMode": "read"
+     }
+    },
+    {
+     "description": "Compile the Verse code of the project. The build starts on a later tick and never waits on a dialog. From Python,\nawait the result; a busy wait on it blocks the tick the build runs on.",
+     "name": "SolarisEditor.VerseSourceEditorSubsystem.BuildAll",
+     "inputSchema": {
+      "type": "object",
+      "additionalProperties": false
+     },
+     "annotations": {
+      "accessMode": "execute"
+     }
+    }
+   ]
+  }
+ },
+ "errors": {}
+}
