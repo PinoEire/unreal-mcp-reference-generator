@@ -3,7 +3,7 @@
 # reads on the live-discovery route, plus the reference route's describe_tools
 # call, for the task in the README's "Is it worth it on 5.9?". It connects the
 # same way as Generate-MCPReference.ps1 but sends the agent's calls, not the
-# generator's. Read-only. Re-run after each Preview update.
+# generator's. Read-only. Re-run after each engine update.
 param([string]$Url = 'http://127.0.0.1:8000/mcp')
 $ErrorActionPreference = 'Stop'
 $script:Session = $null

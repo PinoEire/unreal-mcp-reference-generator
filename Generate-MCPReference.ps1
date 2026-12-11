@@ -186,29 +186,44 @@ $IndexPrefixes = @('editor_toolset.toolsets.', 'animation_toolset.toolsets.')
 # byokgenericprovider), matched no toolset in four UE 5.9 registries checked
 # on 2026-12-06, so they left those indexes unchanged. A UE plugin toolset
 # with one of these prefixes would move out of 'Other' into a named group.
+# The prefixes added for the UE 5.9 release registry (engine.consolesubsystem,
+# engine.logsubsystem, engine.worldpartition, unrealed.,
+# skeletalmesheditor, skeletalmeshmodelingtools, customizableobjecteditor,
+# widgetexecutor, animblueprinttoolset, easecurvetool, ikrigeditor,
+# rewinddebugger, shelltoolset) and its 'Skeletal meshes and characters'
+# group were checked on 2026-12-11. Prefixes of toolsets the release dropped
+# (consoletoolset, widgetanimationtoolset) are kept for older registries, which
+# still get grouped indexes but no longer the console quirk (now keyed to
+# Engine.ConsoleSubsystem in $ToolsetQuirks).
 $IndexGroups = [ordered]@{
     'Editor, assets and levels'           = @('editor_toolset', 'editortoolset', 'blueprinttoolsets', 'texturegraphtoolset',
                                               'meshpartitioneditor', 'geometry_toolset', 'materialcosttools',
-                                              'semanticsearchtoolset', 'doodleeditor', 'forge.')
+                                              'semanticsearchtoolset', 'doodleeditor', 'forge.', 'unrealed.',
+                                              'engine.worldpartition')
     'Verse and Scene Graph'               = @('solariseditor', 'versefieldstoolset', 'versetagseditor', 'entityeditor')
     'Fortnite islands, devices and sessions' = @('creativedevicetools', 'valkyriefortnitetoolset', 'fortgameplaytoolset',
                                                  'valkyrieeditor', 'valkyrietoolset')
     'UI (UMG, Slate, CommonUI)'           = @('umgeditor', 'widgetanimationtoolset', 'widgetfinder', 'widgetstaticanalysistoolset',
-                                              'mvvmtoolset', 'commonuitoolset', 'slateinspectortoolset', 'slatedebugger')
+                                              'mvvmtoolset', 'commonuitoolset', 'slateinspectortoolset', 'slatedebugger',
+                                              'widgetexecutor')
     'Animation and Sequencer'             = @('animation_toolset', 'animationassistanttoolset', 'controlrigeditor',
                                               'levelsequenceeditor', 'sequencer', 'sequencevalidator', 'templatesequenceeditor',
-                                              'metahuman', 'rigmappereditor', 'capturemanagertoolset')
+                                              'metahuman', 'rigmappereditor', 'capturemanagertoolset',
+                                              'animblueprinttoolset', 'easecurvetool', 'ikrigeditor')
+    'Skeletal meshes and characters'      = @('skeletalmesheditor', 'skeletalmeshmodelingtools', 'customizableobjecteditor')
     'Physics, simulation and deformers'   = @('physicstoolsets', 'chaosclothassettoolset', 'dataflow', 'optimusscripting')
     'Niagara FX'                          = @('niagara')
     'Audio (MetaSound)'                   = @('metasoundtoolset')
     'Gameplay framework'                  = @('gastoolsets', 'gameplaytagstoolset', 'dataregistrytoolset')
     'PCG'                                 = @('pcgtoolset', 'pcgeditor')
     'Game AI, navigation and logic'       = @('aimodule', 'state_tree', 'conversation', 'worldconditions', 'navmeshtoolset')
-    'Testing, debugging, capture and profiling' = @('automationtesttoolset', 'consoletoolset', 'cheatstoolset', 'inputtoolset',
-                                                    'perftoolset', 'rewinddebuggertoolset', 'scenecapturetoolset', 'mediatoolset',
+    'Testing, debugging, capture and profiling' = @('automationtesttoolset', 'consoletoolset', 'engine.consolesubsystem',
+                                                    'engine.logsubsystem', 'cheatstoolset', 'inputtoolset',
+                                                    'perftoolset', 'rewinddebugger', 'scenecapturetoolset', 'mediatoolset',
                                                     'insightstoolset', 'spatialprofilertoolset', 'crashdiagnosticstoolset')
     'Project, plugins and source control' = @('plugintoolset', 'gamefeaturestoolset', 'configsettingstoolset', 'sourcecontrol',
-                                              'filesystemtoolset', 'fabtoolset', 'livecodingtoolset', 'emporiumtoolset')
+                                              'filesystemtoolset', 'fabtoolset', 'livecodingtoolset', 'emporiumtoolset',
+                                              'shelltoolset')
     'Agent and assistant tooling'         = @('aiassistanteditor', 'agentplugintoolset', 'toolsetregistry', 'unrealcanvas',
                                               'canvastoolset', 'byokgenericprovider')
     'Top-level tools (no toolset)'        = @('_top-level')
@@ -627,7 +642,7 @@ function Get-RelativePath {
 # that matter even when RULES.md is not read. {refdir} and {python-pointer}
 # are substituted when the block is written.
 $PointerTemplate = @'
-## Unreal MCP (UE 5.9 Preview)
+## Unreal MCP (UE 5.9)
 
 Before the first Unreal MCP call in a session, read `{refdir}/RULES.md`. In
 short: find the toolset in `{refdir}/INDEX.md`, read its signatures in
@@ -638,7 +653,7 @@ leave out, make one `describe_tools` call covering all the tools you need.
 '@
 
 # The full rules, written to <refdir>/RULES.md and read only when Unreal work
-# starts. Adapted for the UE 5.9 Preview meta-tools; no longer matches
+# starts. Adapted for the UE 5.9 meta-tools; no longer matches
 # RULES_TEMPLATE in generate_mcp_reference.py. A single-quoted here-string
 # needs no escaping; {refdir} and {python-rules} are substituted when the
 # file is written.
@@ -805,14 +820,16 @@ $ToolsetQuirks = [ordered]@{
 '@
     'EditorToolset.EditorAppToolset' = @'
 - **Builds:** `ExitEditor` (without discarding) closes the editor for a full build; wait for the process to exit first.
-- **PIE:** `StartPIE` / `StopPIE` run the current level. For screenshots, see the Known quirks in `SceneCaptureToolset.SceneCaptureToolset`; for console commands, see the Known quirks in `ConsoleToolset.ConsoleToolset`.
+- **PIE:** `StartPIE` / `StopPIE` run the current level. For screenshots, see the Known quirks in `SceneCaptureToolset.SceneCaptureToolset`; for console commands, see the Known quirks in `Engine.ConsoleSubsystem`.
 '@
     'SceneCaptureToolset.SceneCaptureToolset' = @'
 - **During PIE:** `CaptureGameViewport` with the world from `ListWorlds` (the `UEDPIE_0_...` one) screenshots the running game.
 - **Offscreen and editor views:** `Capture` renders offscreen like the game, so editor-only actors are missing from it. `CaptureEditorViewport` with a `captureTransform` returns a screenshot without moving the user's camera.
 - **Grey grid:** where a texture should be, it is the placeholder for a texture still loading: capture again.
 '@
-    'ConsoleToolset.ConsoleToolset' = @'
+    # Confirmed on the 5.9 Preview's ConsoleToolset.ConsoleToolset, whose five
+    # tools the release moved here unchanged; not yet re-tested in PIE here.
+    'Engine.ConsoleSubsystem' = @'
 - **During PIE:** `RunConsoleCommand` runs in the **editor** world, so a game-mode console command does nothing. Use `execute_python` instead (see `RULES.md` on whether to ask first): `unreal.SystemLibrary.execute_console_command(world, cmd)` with `world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world()`.
 '@
     'PluginToolset.PluginToolset' = @'

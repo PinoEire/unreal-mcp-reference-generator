@@ -2,7 +2,7 @@
 
 `Generate-MCPReference.ps1` turns the live Unreal MCP tool registry into a small offline reference that AI coding agents read instead of querying the server for every tool: one Markdown file per toolset, one for the server's top-level tools, an index, an enum list and the agent rules. It also writes a short pointer to those rules into the project's client rules files (`CLAUDE.md` and similar; called "rules files" below).
 
-This generator targets the UE 5.9 MCP server (tested on the 5.9 Preview) and, from UEFN 44.0, the UEFN one, which has the same meta-tools; a UEFN project gets rules written for UEFN (see [UEFN projects](#uefn-projects)). The 5.8 generator, with its PowerShell and Python scripts and its own README, is kept in the `UE5.8 and UEFN` subfolder for projects still on UE 5.8 and for UEFN before 44.0. The `Measuring Tool` subfolder holds the script behind the figures in [Is it worth it on 5.9?](#is-it-worth-it-on-59).
+This generator targets the UE 5.9 MCP server (tested on the 5.9 release, changelist 61469031, with 120 toolsets and 2,357 tools; it was first built on the 5.9 Preview, which had 106 and 1,872) and, from UEFN 44.0, the UEFN one, which has the same meta-tools; a UEFN project gets rules written for UEFN (see [UEFN projects](#uefn-projects)). The 5.8 generator, with its PowerShell and Python scripts and its own README, is kept in the `UE5.8 and UEFN` subfolder for projects still on UE 5.8 and for UEFN before 44.0. The `Measuring Tool` subfolder holds the script behind the figures in [Is it worth it on 5.9?](#is-it-worth-it-on-59).
 
 ## Origin
 
@@ -49,7 +49,7 @@ Start a new session and ask for something small, such as "create a material name
 
 ### Keeping it current
 
-The reference is a snapshot of the registry. Re-run the script after every engine update; on a Preview build the registry can change between releases. Then check the index for an "Other" group: every current toolset has a group, so anything there is new, and its name prefix belongs in `$IndexGroups`.
+The reference is a snapshot of the registry. Re-run the script after every engine update, as the registry changes between versions: the 5.9 release added 18 toolsets to the Preview's registry and removed 4. Then check the index for an "Other" group: every current toolset has a group, so anything there is new, and its name prefix belongs in `$IndexGroups`.
 
 Run it once the editor has fully loaded, including any plugin panels. A plugin's toolset can register with no tools until its own UI has loaded: the `UnrealCanvasBridge` toolset stays empty until the Unreal Canvas panel attaches, which can take a few minutes after the editor opens. A toolset listed with no tools is left out of the reference, and the script ends with a warning naming it; wait, then run it again. It also warns when `tools/list` fails, since the top-level tools are then missing.
 
@@ -162,7 +162,7 @@ A few short lines also live elsewhere: the `ENUMS.md` and `STRUCTS.md` headers a
 
 Keep all of these consistent, then re-run the script. Never edit `RULES.md`, the generated files or the text inside the markers by hand: the next run overwrites them.
 
-Record Unreal MCP behaviour confirmed on 5.9 in `$ToolsetQuirks` (or in `$RulesTemplate` when it applies across toolsets) and re-run the script in each 5.9 project that uses it; record UEFN behaviour the same way in `$UefnToolsetQuirks` or `$UefnRulesTemplate`. Do not copy it into general notes about the stable engine: 5.9 is still a Preview engine, and its behaviour may not hold in the stable release. UEFN's behaviour can likewise change with any Fortnite update, so re-check a UEFN quirk after one. Caveats that apply to one project only go in that project's rules file (such as `CLAUDE.md`), outside the generated block.
+Record Unreal MCP behaviour confirmed on 5.9 in `$ToolsetQuirks` (or in `$RulesTemplate` when it applies across toolsets) and re-run the script in each 5.9 project that uses it; record UEFN behaviour the same way in `$UefnToolsetQuirks` or `$UefnRulesTemplate`. Do not copy it into general notes about other engine versions: behaviour can change with any engine update, so re-check a quirk after one. UEFN's behaviour can likewise change with any Fortnite update, so re-check a UEFN quirk after one. Caveats that apply to one project only go in that project's rules file (such as `CLAUDE.md`), outside the generated block.
 
 ### Budget
 
@@ -171,7 +171,7 @@ Record Unreal MCP behaviour confirmed on 5.9 in `$ToolsetQuirks` (or in `$RulesT
 - `RULES.md` is a fixed template read once per session, so it is not checked. To make it smaller, shorten `$RulesTemplate`.
 - An enum too long to share a part gets a part of its own; it is never cut, so if that part, with its short header, still exceeds the budget it stays over and the script warns.
 - A toolset whose own description fills most of the budget, or that has a single very long tool line, is never cut, so its file can stay over and the script warns.
-- A toolset that fits one file without its `$ToolsetQuirks` stays one file even if its quirks take it over, because one slightly larger file is cheaper for the agent than a pointer plus parts. The script lists these files separately instead of warning (on the registry as of 2026-11-16, only `EditorToolset.MaterialToolset`, at about 5,100 characters). A split toolset's unsuffixed file, which lists the parts and holds the quirks, is never split either.
+- A toolset that fits one file without its `$ToolsetQuirks` stays one file even if its quirks take it over, because one slightly larger file is cheaper for the agent than a pointer plus parts. The script lists these files separately instead of warning (on the 5.9 release registry, only `EditorToolset.MaterialToolset`, at about 5,100 characters). A split toolset's unsuffixed file, which lists the parts and holds the quirks, is never split either.
 
 Budgets below about 1,000 are not useful: parts are never packed smaller than 800 characters, so some can end up slightly over.
 
@@ -185,7 +185,7 @@ Budgets below about 1,000 are not useful: parts are never packed smaller than 80
 - Arrays keep their element type (`[ENiagaraScriptUsage]`, `[FrameNumber]`, `[int]`), and enums used inside arrays are added to `ENUMS.md`.
 - Lists the server's top-level tools, which the 5.8 generator ignores, in `toolsets/_top-level.md`.
 - Warns about toolsets listed with no tools, and with `-KeepDump` removes the dumps of toolsets that are gone.
-- The index groups the toolsets into fourteen areas instead of the 5.8 generator's ten (plus a fifteenth for the top-level tools), adding areas such as audio, testing and capture, and project and plugins. The same table serves UE 5.9 and UEFN: the Verse and Fortnite groups and the prefixes added for UEFN 44.0 matched no toolset in the UE 5.9 registries checked. A part of a split index that starts inside a group repeats that group's heading, marked "(continued)". The groups and their name prefixes are in `$IndexGroups` near the top of the script (see Keeping it current).
+- The index groups the toolsets into fifteen areas instead of the 5.8 generator's ten (plus a sixteenth for the top-level tools), adding areas such as audio, testing and capture, project and plugins, and skeletal meshes and characters. The same table serves UE 5.9 and UEFN: the Verse and Fortnite groups and the prefixes added for UEFN 44.0 matched no toolset in the UE 5.9 registries checked. A part of a split index that starts inside a group repeats that group's heading, marked "(continued)". The groups and their name prefixes are in `$IndexGroups` near the top of the script (see Keeping it current).
 - The output no longer matches the 5.8 generator's, from either its PowerShell or its Python script, byte for byte.
 
 ### Known limitations
@@ -197,22 +197,22 @@ Budgets below about 1,000 are not useful: parts are never packed smaller than 80
 
 ## Is it worth it on 5.9?
 
-On 5.8 the reference fixed a correctness problem: one `describe_toolset` response could reach about 278,000 characters, and clients that cut large results left agents guessing. On 5.9 that problem has mostly gone for agents: without schemas, a `describe_toolsets` response averages about 5,200 characters per toolset. (Only the generator fetches the much larger schemas.) The reference now saves tokens rather than preventing errors.
+On 5.8 the reference fixed a correctness problem: one `describe_toolset` response could reach about 278,000 characters, and clients that cut large results left agents guessing. On 5.9 that problem has mostly gone for agents: without schemas, a `describe_toolsets` response averaged about 5,200 characters per toolset on the 5.9 Preview. (Only the generator fetches the much larger schemas.) The reference now saves tokens rather than preventing errors.
 
 The figures below count the characters an agent reads for a "create a material and set its properties" task on the 5.9 server. The task uses six tools in three toolsets: `CreateMaterial`, `AddExpression`, `ConnectToOutput` and `Recompile` in `EditorToolset.MaterialToolset`; `SetProperties` in `EditorToolset.ObjectToolset`; `SaveAsset` in `EditorToolset.AssetToolset`. The reference route's rules send all but `AddExpression` to one `describe_tools` call.
 
 | Route | First task in a session | A later task of the same size |
 |---|---|---|
-| Live discovery only | 57,024 | 21,995 |
-| This reference | 31,978 | 16,806 |
+| Live discovery only | 70,007 | 22,623 |
+| This reference | 32,336 | 17,305 |
 
-That is about 44% less reading on the first task and 24% less on later ones. Later tasks read a little more than before the quirks moved into the toolset files, because the material and asset toolset files now carry their quirks; in exchange, `RULES.md` dropped from 8,397 to 4,370 characters. On top of that, the reference's pointer is loaded in every session, Unreal work or not: 602 characters, or 666 with `-PythonApproved`. The first-task saving (25,046 characters) covers that cost about 42 times over, so the reference pays off if at least one session in about 42 does Unreal work (38 with `-PythonApproved`).
+That is about 54% less reading on the first task and 24% less on later ones. Keeping the quirks of one toolset in that toolset's file, not in `RULES.md`, makes later tasks read a little more, as the material and asset toolset files carry their quirks, but it keeps `RULES.md` at 4,534 characters (it was 8,397 with every quirk in it). On top of that, the reference's pointer is loaded in every session, Unreal work or not: 594 characters, or 658 with `-PythonApproved`. The first-task saving (37,671 characters) covers that cost about 63 times over, so the reference pays off if at least one session in about 63 does Unreal work (57 with `-PythonApproved`).
 
-All figures were measured on 2026-11-16: the reference files from the generated output, and the server responses (`list_toolsets` 35,029, `describe_toolsets` for the three toolsets 14,239, `describe_tools` 7,756 for six tools or 6,330 for five) from the live editor. The [comparison of the 5.8, 5.9 and UEFN registries](https://claude.ai/artifact/P2AJTy3mwWhyiDM9ftnWBD#h-ref) gives a fuller breakdown of these figures.
+All figures were measured on the 5.9 release on 2026-12-11: the reference files from the generated output, and the server responses (`list_toolsets` 47,384, `describe_toolsets` for the three toolsets 14,409, `describe_tools` 8,214 for six tools or 6,788 for five) from the live editor. On the 5.9 Preview (measured on 2026-11-16) the same task read 57,024 and 31,978 characters on the first task and 21,995 and 16,806 on later ones: the release's larger registry makes `list_toolsets` longer, which widens the reference's lead. The [comparison of the 5.8, 5.9 and UEFN registries](https://claude.ai/artifact/P2AJTy3mwWhyiDM9ftnWBD#h-ref) gives a fuller breakdown of these figures.
 
-On UEFN 44.0 (measured on 2026-12-06, live editor and generated reference), the same task reads 62,979 characters by live discovery and 34,157 with the reference on the first task, and 21,995 and 15,688 on each later one. The three toolsets and their tool schemas are the same size as on 5.9; `list_toolsets` is larger (40,984), and `RULES.md` (6,493) and the pointer (796 with the content root and `-PythonApproved`) are longer. The reference pays off if one session in about 36 does UEFN work.
+On UEFN 44.0 (measured on 2026-12-06, live editor and generated reference), the same task reads 62,979 characters by live discovery and 34,157 with the reference on the first task, and 21,995 and 15,688 on each later one. The three toolsets and their tool schemas are the same size as on the 5.9 Preview; `list_toolsets` is 40,984 characters (35,029 on the Preview, 47,384 on the release), and `RULES.md` (6,493) and the pointer (796 with the content root and `-PythonApproved`) are longer. The reference pays off if one session in about 36 does UEFN work.
 
-To re-measure the server side after a Preview update, run this with the editor open and its MCP server running (add `-Url` for a non-default endpoint):
+To re-measure the server side after an engine update, run this with the editor open and its MCP server running (add `-Url` for a non-default endpoint):
 
 ```powershell
 & "<path to the generator>\Measuring Tool\Measure-McpRoutes.ps1"

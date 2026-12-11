@@ -138,7 +138,7 @@ function Test-UefnRules {
         Assert-NotContains $block $old 'rules block'
     }
     # Every 5.9-only quirk stays out of a UEFN reference
-    foreach ($ue in @('ConsoleToolset.ConsoleToolset', 'PluginToolset.PluginToolset', 'AutomationTestToolset.AutomationTestToolset', '(5.8)')) {
+    foreach ($ue in @('Engine.ConsoleSubsystem', 'PluginToolset.PluginToolset', 'AutomationTestToolset.AutomationTestToolset', '(5.8)')) {
         Assert-NotContains $rules $ue 'RULES.md'
     }
     $python = Read-Text (Join-Path $ref 'toolsets\editor_toolset.toolsets.python_scripting.PythonScriptingTools.md')
@@ -222,7 +222,7 @@ try {
     Assert-Contains $rules '`ListSkills`' 'RULES.md'
     Assert-NotContains $rules 'UEFN' 'RULES.md'
     Assert-NotContains $rules 'STRUCTS' 'RULES.md'
-    Assert-Contains $block '## Unreal MCP (UE 5.9 Preview)' 'rules block'
+    Assert-Contains $block '## Unreal MCP (UE 5.9)' 'rules block'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $ref 'STRUCTS.md'))) 'no STRUCTS.md for Unreal'
     $asset = Read-Text (Join-Path $ref 'toolsets\EditorToolset.AssetToolset.md')
     Assert-Contains $asset 'otherwise a struct.' 'AssetToolset file'
@@ -280,8 +280,62 @@ try {
     $out = Invoke-Generator $d
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $d 'mcp_reference\STRUCTS.md'))) 'STRUCTS.md removed'
     $block = Get-Block (Read-Text (Join-Path $d 'CLAUDE.md'))
-    Assert-Contains $block '## Unreal MCP (UE 5.9 Preview)' 'rules block'
+    Assert-Contains $block '## Unreal MCP (UE 5.9)' 'rules block'
     Assert-NotContains $block 'UEFN' 'rules block'
+
+    # ---- Toolsets new in the UE 5.9 release land in named index groups ----
+    $script:Test = 'release-groups'
+    $d = New-Project 'release-groups' -Uproject -Plugins 0
+    $release = Join-Path $Root 'dump-release'
+    New-Item -ItemType Directory -Path $release | Out-Null
+    Copy-Item -Path (Join-Path $Dump '*.json') -Destination $release
+    $expected = [ordered]@{
+        'AnimBlueprintToolset.AnimBlueprintDslToolset'                 = 'Animation and Sequencer'
+        'CustomizableObjectEditor.CustomizableObjectScriptingSubsystem' = 'Skeletal meshes and characters'
+        'EaseCurveTool.EaseCurveToolSubsystem'                         = 'Animation and Sequencer'
+        'Engine.ConsoleSubsystem'                                      = 'Testing, debugging, capture and profiling'
+        'Engine.LogSubsystem'                                          = 'Testing, debugging, capture and profiling'
+        'Engine.WorldPartitionBlueprintLibrary'                        = 'Editor, assets and levels'
+        'IKRigEditor.IKRetargetEvaluationToolset'                      = 'Animation and Sequencer'
+        'IKRigEditor.IKRigToolset'                                     = 'Animation and Sequencer'
+        'RewindDebuggerVLogToolset.RewindDebuggerVLogToolset'           = 'Testing, debugging, capture and profiling'
+        'RewindDebuggerToolset.RewindDebuggerToolset'                  = 'Testing, debugging, capture and profiling'
+        'ShellToolset.ShellToolset'                                    = 'Project, plugins and source control'
+        'SkeletalMeshEditor.SkeletalMeshEditorSubsystem'               = 'Skeletal meshes and characters'
+        'SkeletalMeshModelingTools.SkeletalMeshConversionSubsystem'    = 'Skeletal meshes and characters'
+        'UnrealEd.EditorActorSubsystem'                                = 'Editor, assets and levels'
+        'WidgetExecutor.WidgetExecutorSubsystem'                       = 'UI (UMG, Slate, CommonUI)'
+    }
+    # A one-tool dump per toolset, named as the generator expects
+    foreach ($name in $expected.Keys) {
+        $json = @{ toolsets = @{ $name = @{ name = $name; version = '1.0'; description = "Fixture for $name."
+                    tools = @(@{ name = "$name.Ping"; description = 'Does nothing.'
+                                 inputSchema = @{ type = 'object'; additionalProperties = $false } }) } }
+                   errors = @{} } | ConvertTo-Json -Depth 10
+        [IO.File]::WriteAllText((Join-Path $release "$name.json"), $json)
+    }
+    $saved = $Dump; $Dump = $release
+    $out = Invoke-Generator $d
+    $Dump = $saved
+    Assert-NotContains $out 'THREW' 'output'
+    $ref = Join-Path $d 'mcp_reference'
+    $index = (Get-ChildItem -LiteralPath $ref -Filter 'INDEX*.md' | Sort-Object Name | ForEach-Object { Read-Text $_.FullName }) -join "`n"
+    Assert-NotContains $index '## Other' 'index'
+    # The group each toolset is listed under: the last group heading above it
+    $group = ''; $found = @{}
+    foreach ($ln in ($index -split "`n")) {
+        if ($ln -match '^## (.+?)( \(continued\))?\s*$') { $group = $Matches[1] }
+        elseif ($ln -match '^- `([^`]+)`') { $found[$Matches[1]] = $group }
+    }
+    foreach ($name in $expected.Keys) {
+        Assert-True ($found[$name] -eq $expected[$name]) "$name should be under '$($expected[$name])', is under '$($found[$name])'"
+    }
+    # The console quirk moved with the toolset
+    $console = Read-Text (Join-Path $ref 'toolsets\Engine.ConsoleSubsystem.md')
+    Assert-Contains $console 'runs in the **editor** world' 'Engine.ConsoleSubsystem quirks'
+    # Its key matches a toolset, so it is not reported as unmatched
+    Assert-Contains $out 'WARNING: quirks in' 'output (other 5.9 keys are unmatched here)'
+    Assert-True (-not [regex]::IsMatch($out, '(?m)^\s+Engine\.ConsoleSubsystem\s*$')) 'Engine.ConsoleSubsystem quirk key is matched'
 } finally {
     Remove-Item -LiteralPath $Root -Recurse -Force -ErrorAction SilentlyContinue
 }
