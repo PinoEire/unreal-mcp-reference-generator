@@ -21,7 +21,7 @@ The 5.8 generator fails on 5.9, and on UEFN from 44.0, whose server changed the 
 
 ### Requirements
 
-- The UE 5.9 editor (or UEFN 44.0 or later) running with the project open, and its MCP server listening (default `http://127.0.0.1:8000/mcp`). On UEFN, start the server from the editor's MCP settings if it is not running.
+- The UE 5.9 editor (or UEFN 44.0 or later) running with the project open, and its MCP server listening (default `http://127.0.0.1:8000/mcp`). On UEFN, start the server from the editor's MCP settings if it is not running. The script's rules and quirks are written for the UE 5.9 release, not the 5.9 Preview: move a Preview project to the release before generating (see Known limitations).
 - Windows PowerShell 5.1 or PowerShell 7. There is no Python port of the 5.9 generator.
 
 To check the server: `Get-NetTCPConnection -LocalPort 8000 -State Listen`. If nothing is listening, run `ModelContextProtocol.StartServer` in the Unreal console (on UEFN, use the editor's MCP settings).
@@ -194,6 +194,7 @@ Budgets below about 1,000 are not useful: parts are never packed smaller than 80
 - All top-level tools share one file, whichever plugin registered them: `tools/list` does not say which plugin a tool comes from.
 - Toolset names are parsed from `list_toolsets` lines of the form `- Name: description`. A toolset description with such a list item inside it (Dataflow's and Deformer Graph's do: `- Graph: ...`, `- Node: ...`, `- Pin: ...`) adds a false candidate, which `describe_toolsets` rejects and the run reports as skipped. It does no harm.
 - The rules still send the agent to the enum list for tools it will describe anyway, whose schemas already carry the enum values. Skipping that lookup would save about 4,600 characters on the example task below.
+- The script assumes the UE 5.9 release's registry. Run on a 5.9 Preview, it still writes a usable reference, but the console quirk is missing (it is keyed to the release's `Engine.ConsoleSubsystem`, which replaced the Preview's `ConsoleToolset.ConsoleToolset`), and the `EditorToolset.EditorAppToolset` file points agents to quirks in `Engine.ConsoleSubsystem`, which the Preview does not have. Update the project to the release, then generate again.
 
 ## Is it worth it on 5.9?
 
