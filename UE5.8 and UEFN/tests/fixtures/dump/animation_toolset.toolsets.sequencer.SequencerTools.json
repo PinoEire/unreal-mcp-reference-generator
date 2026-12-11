@@ -1,3 +1,0 @@
-{"name": "animation_toolset.toolsets.sequencer.SequencerTools", "version": "1.0", "description": "Provides tools for Sequencer.", "tools": [
- {"name": "animation_toolset.toolsets.sequencer.SequencerTools.add_track", "description": "Adds a track.", "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}}
-]}
