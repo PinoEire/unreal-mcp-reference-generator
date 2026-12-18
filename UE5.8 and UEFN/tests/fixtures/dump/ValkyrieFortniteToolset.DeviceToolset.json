@@ -1,3 +1,0 @@
-{"name": "ValkyrieFortniteToolset.DeviceToolset", "version": "1.0", "description": "Places and configures Creative devices.", "tools": [
- {"name": "ValkyrieFortniteToolset.DeviceToolset.PlaceDevice", "description": "Places a device.", "inputSchema": {"type": "object", "properties": {"device": {"type": "object", "title": "Class@/Script/CoreUObject.Object", "properties": {"refPath": {"type": "string"}}}}, "required": ["device"]}}
-]}
