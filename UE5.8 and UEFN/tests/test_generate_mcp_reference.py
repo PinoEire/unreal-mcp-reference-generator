@@ -1,4 +1,4 @@
-# Copyright DFT Games Studios. All Rights Reserved.
+# Copyright 2026 DFT Games Studios. All Rights Reserved.
 """Tests for generate_mcp_reference.py, and parity with Generate-MCPReference.ps1.
 
 Run from the "UE5.8 and UEFN" folder:

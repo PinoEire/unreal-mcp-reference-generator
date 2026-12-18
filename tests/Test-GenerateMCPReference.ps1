@@ -1,4 +1,4 @@
-# Copyright DFT Games Studios. All Rights Reserved.
+# Copyright 2026 DFT Games Studios. All Rights Reserved.
 
 <#
 .SYNOPSIS
@@ -283,7 +283,7 @@ try {
     Assert-Contains $block '## Unreal MCP (UE 5.9)' 'rules block'
     Assert-NotContains $block 'UEFN' 'rules block'
 
-    # ---- Toolsets new in the UE 5.9 release land in named index groups ----
+    # ---- Toolsets new in 5.9, ue6-main and UEFN 44.10 land in named groups ----
     $script:Test = 'release-groups'
     $d = New-Project 'release-groups' -Uproject -Plugins 0
     $release = Join-Path $Root 'dump-release'
@@ -305,6 +305,29 @@ try {
         'SkeletalMeshModelingTools.SkeletalMeshConversionSubsystem'    = 'Skeletal meshes and characters'
         'UnrealEd.EditorActorSubsystem'                                = 'Editor, assets and levels'
         'WidgetExecutor.WidgetExecutorSubsystem'                       = 'UI (UMG, Slate, CommonUI)'
+        # Listed by the ue6-main server (EntitySequencerEditor and GameplayCamerasEditor also by UEFN 44.10)
+        'ArtifactInstallerUI.ArtifactInstallerSubsystem'               = 'Project, plugins and source control'
+        'AssetTools.AssetPathLibrary'                                  = 'Editor, assets and levels'
+        'BehaviorTreeEditor.BehaviorTreeEditingSubsystem'              = 'Game AI, navigation and logic'
+        'ChaosVDToolset.ChaosVDNavigationToolset'                      = 'Testing, debugging, capture and profiling'
+        'ChaosVDToolset.ChaosVDToolset'                                = 'Testing, debugging, capture and profiling'
+        'ChaosVDToolset.ChaosVDViewToolset'                            = 'Testing, debugging, capture and profiling'
+        'CommonUIDebugging.CommonUIDebuggerSubsystem'                  = 'UI (UMG, Slate, CommonUI)'
+        'Engine.NetworkReplicationSubsystem'                           = 'Testing, debugging, capture and profiling'
+        'EntitySequencerEditor.MovieSceneVerseEventSectionExtensions'  = 'Animation and Sequencer'
+        'GameProjectGeneration.NativeClassEditorSubsystem'             = 'Project, plugins and source control'
+        'GameplayCamerasEditor.GameplayCamerasEditorSubsystem'         = 'Animation and Sequencer'
+        'GameplayDebuggerEditor.GameplayDebuggerToolset'               = 'Testing, debugging, capture and profiling'
+        'LogVisualizer.LogVisualizerSubsystem'                         = 'Testing, debugging, capture and profiling'
+        'MarkingMenus.MarkingMenusEditorSubsystem'                     = 'Editor, assets and levels'
+        'NavigationSystemEditor.NavigationEditorSubsystem'             = 'Game AI, navigation and logic'
+        'PoseSearchEditor.PoseSearchDebuggerEditorSubsystem'           = 'Animation and Sequencer'
+        'UMGWidgetPreview.WidgetPreviewEditorSubsystem'                = 'UI (UMG, Slate, CommonUI)'
+        'UMSLEditor.MaterialUMSLToolset'                               = 'Editor, assets and levels'
+        # Listed by UEFN 44.10 only
+        'CaptureManagerDeviceBlueprint.CaptureManagerDeviceBlueprintLibrary' = 'Animation and Sequencer'
+        'CaptureManagerIngestBlueprint.CaptureManagerIngestBlueprintLibrary' = 'Animation and Sequencer'
+        'FortMcpBackendToolset.FortMcpBackendToolset'                  = 'Fortnite islands, devices and sessions'
     }
     # A one-tool dump per toolset, named as the generator expects
     foreach ($name in $expected.Keys) {

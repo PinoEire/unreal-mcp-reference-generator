@@ -1,4 +1,4 @@
-# Copyright DFT Games Studios. All Rights Reserved.
+# Copyright 2026 DFT Games Studios. All Rights Reserved.
 
 <#
 .SYNOPSIS
@@ -195,35 +195,52 @@ $IndexPrefixes = @('editor_toolset.toolsets.', 'animation_toolset.toolsets.')
 # (consoletoolset, widgetanimationtoolset) are kept for older registries, which
 # still get grouped indexes but no longer the console quirk (now keyed to
 # Engine.ConsoleSubsystem in $ToolsetQuirks).
+# The prefixes added for the ue6-main registry of 2026-12-18 (assettools.,
+# markingmenus, umsleditor, umgwidgetpreview, commonuidebugging,
+# entitysequencereditor, posesearcheditor, gameplaycameraseditor,
+# behaviortreeeditor, navigationsystemeditor, chaosvdtoolset,
+# engine.networkreplication, gameplaydebuggereditor, logvisualizer,
+# gameprojectgeneration, artifactinstallerui) matched no toolset in two UE 5.9
+# registries checked that day, so they left those indexes unchanged. In a UEFN
+# 44.10 registry checked the same day, entitysequencereditor and
+# gameplaycameraseditor moved two toolsets out of 'Other'; the prefixes added
+# for the rest of that registry's 'Other' toolsets (fortmcpbackendtoolset,
+# capturemanagerdeviceblueprint, capturemanageringestblueprint) matched no
+# toolset in either UE registry.
 $IndexGroups = [ordered]@{
     'Editor, assets and levels'           = @('editor_toolset', 'editortoolset', 'blueprinttoolsets', 'texturegraphtoolset',
                                               'meshpartitioneditor', 'geometry_toolset', 'materialcosttools',
                                               'semanticsearchtoolset', 'doodleeditor', 'forge.', 'unrealed.',
-                                              'engine.worldpartition')
+                                              'engine.worldpartition', 'assettools.', 'markingmenus', 'umsleditor')
     'Verse and Scene Graph'               = @('solariseditor', 'versefieldstoolset', 'versetagseditor', 'entityeditor')
     'Fortnite islands, devices and sessions' = @('creativedevicetools', 'valkyriefortnitetoolset', 'fortgameplaytoolset',
-                                                 'valkyrieeditor', 'valkyrietoolset')
+                                                 'valkyrieeditor', 'valkyrietoolset', 'fortmcpbackendtoolset')
     'UI (UMG, Slate, CommonUI)'           = @('umgeditor', 'widgetanimationtoolset', 'widgetfinder', 'widgetstaticanalysistoolset',
                                               'mvvmtoolset', 'commonuitoolset', 'slateinspectortoolset', 'slatedebugger',
-                                              'widgetexecutor')
+                                              'widgetexecutor', 'umgwidgetpreview', 'commonuidebugging')
     'Animation and Sequencer'             = @('animation_toolset', 'animationassistanttoolset', 'controlrigeditor',
                                               'levelsequenceeditor', 'sequencer', 'sequencevalidator', 'templatesequenceeditor',
                                               'metahuman', 'rigmappereditor', 'capturemanagertoolset',
-                                              'animblueprinttoolset', 'easecurvetool', 'ikrigeditor')
+                                              'animblueprinttoolset', 'easecurvetool', 'ikrigeditor',
+                                              'entitysequencereditor', 'posesearcheditor', 'gameplaycameraseditor',
+                                              'capturemanagerdeviceblueprint', 'capturemanageringestblueprint')
     'Skeletal meshes and characters'      = @('skeletalmesheditor', 'skeletalmeshmodelingtools', 'customizableobjecteditor')
     'Physics, simulation and deformers'   = @('physicstoolsets', 'chaosclothassettoolset', 'dataflow', 'optimusscripting')
     'Niagara FX'                          = @('niagara')
     'Audio (MetaSound)'                   = @('metasoundtoolset')
     'Gameplay framework'                  = @('gastoolsets', 'gameplaytagstoolset', 'dataregistrytoolset')
     'PCG'                                 = @('pcgtoolset', 'pcgeditor')
-    'Game AI, navigation and logic'       = @('aimodule', 'state_tree', 'conversation', 'worldconditions', 'navmeshtoolset')
+    'Game AI, navigation and logic'       = @('aimodule', 'state_tree', 'conversation', 'worldconditions', 'navmeshtoolset',
+                                              'behaviortreeeditor', 'navigationsystemeditor')
     'Testing, debugging, capture and profiling' = @('automationtesttoolset', 'consoletoolset', 'engine.consolesubsystem',
                                                     'engine.logsubsystem', 'cheatstoolset', 'inputtoolset',
                                                     'perftoolset', 'rewinddebugger', 'scenecapturetoolset', 'mediatoolset',
-                                                    'insightstoolset', 'spatialprofilertoolset', 'crashdiagnosticstoolset')
+                                                    'insightstoolset', 'spatialprofilertoolset', 'crashdiagnosticstoolset',
+                                                    'chaosvdtoolset', 'engine.networkreplication', 'gameplaydebuggereditor',
+                                                    'logvisualizer')
     'Project, plugins and source control' = @('plugintoolset', 'gamefeaturestoolset', 'configsettingstoolset', 'sourcecontrol',
                                               'filesystemtoolset', 'fabtoolset', 'livecodingtoolset', 'emporiumtoolset',
-                                              'shelltoolset')
+                                              'shelltoolset', 'gameprojectgeneration', 'artifactinstallerui')
     'Agent and assistant tooling'         = @('aiassistanteditor', 'agentplugintoolset', 'toolsetregistry', 'unrealcanvas',
                                               'canvastoolset', 'byokgenericprovider')
     'Top-level tools (no toolset)'        = @('_top-level')

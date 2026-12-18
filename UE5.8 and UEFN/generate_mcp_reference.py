@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright DFT Games Studios. All Rights Reserved.
+# Copyright 2026 DFT Games Studios. All Rights Reserved.
 """
 generate_mcp_reference.py
 

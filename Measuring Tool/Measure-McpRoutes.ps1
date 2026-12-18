@@ -1,4 +1,4 @@
-# Copyright DFT Games Studios. All Rights Reserved.
+# Copyright 2026 DFT Games Studios. All Rights Reserved.
 # Measures the sizes (in characters) of the MCP meta-tool responses an agent
 # reads on the live-discovery route, plus the reference route's describe_tools
 # call, for the task in the README's "Is it worth it on 5.9?". It connects the
